@@ -990,7 +990,7 @@ namespace WindowSlu
                     _hotkeyService?.UnregisterPresetHotkey(preset.Id);
                     PresetComboBox.SelectedItem = null;
                     _viewModel.StatusText = $"Deleted preset '{preset.Name}'. Undo is available below.";
-                    _viewModel.OfferUndo(() => UndoPresetDelete_Click(this, new RoutedEventArgs()));
+                    _viewModel.OfferUndo(() => UndoPresetDelete(preset)); // this preset, not whatever was deleted last
                 }
                 else { PresetComboBox.SelectedItem = preset; _viewModel.StatusText = _viewModel.PresetService.LastError ?? "Delete failed."; }
                 _viewModel.OperationDetails = string.Empty;
@@ -1040,17 +1040,27 @@ namespace WindowSlu
             textBox.Text = preset.HotKey ?? string.Empty;
         }
 
-        private void UndoPresetDelete_Click(object sender, RoutedEventArgs e)
+        private void UndoPresetDelete_Click(object sender, RoutedEventArgs e) => UndoPresetDelete(null);
+
+        /// <param name="target">The preset a history entry deleted; null for the Presets tab's Undo (latest deletion).</param>
+        private void UndoPresetDelete(WindowPreset? target)
         {
-            if (!_viewModel.PresetService.UndoDelete(out var preset))
+            if (target != null && !_viewModel.PresetService.IsDeleted(target))
+            { _viewModel.StatusText = $"Preset '{target.Name}' was already restored."; return; }
+            if (!_viewModel.PresetService.UndoDelete(target, out var preset))
             { _viewModel.StatusText = _viewModel.PresetService.LastError ?? "Nothing to undo."; return; }
             PresetComboBox.SelectedItem = preset;
             bool registered = _hotkeyService == null || string.IsNullOrWhiteSpace(preset!.HotKey) || _hotkeyService.RegisterPresetHotkey(preset.Id, preset.HotKey);
             _viewModel.StatusText = $"Restored preset '{preset!.Name}' and saved." + (registered ? "" : " Hotkey conflict: " + string.Join("; ", _hotkeyService!.LastRegistrationErrors));
         }
-        private void UndoLayoutDelete_Click(object sender, RoutedEventArgs e)
+        private void UndoLayoutDelete_Click(object sender, RoutedEventArgs e) => UndoLayoutDelete(null);
+
+        /// <param name="target">The layout a history entry deleted; null for the Layouts tab's Undo (latest deletion).</param>
+        private void UndoLayoutDelete(WindowLayout? target)
         {
-            if (!_viewModel.LayoutService.UndoDelete(out var layout))
+            if (target != null && !_viewModel.LayoutService.IsDeleted(target))
+            { _viewModel.StatusText = $"Layout '{target.Name}' was already restored."; return; }
+            if (!_viewModel.LayoutService.UndoDelete(target, out var layout))
             { _viewModel.StatusText = _viewModel.LayoutService.LastError ?? "Nothing to undo."; return; }
             LayoutComboBox.SelectedItem = layout;
             _viewModel.StatusText = $"Restored layout '{layout!.Name}' and saved.";
@@ -1111,7 +1121,7 @@ namespace WindowSlu
                 {
                     LayoutComboBox.SelectedItem = null;
                     _viewModel.StatusText = $"Deleted layout '{layout.Name}'. Undo is available below.";
-                    _viewModel.OfferUndo(() => UndoLayoutDelete_Click(this, new RoutedEventArgs()));
+                    _viewModel.OfferUndo(() => UndoLayoutDelete(layout)); // this layout, not whatever was deleted last
                 }
                 else { LayoutComboBox.SelectedItem = layout; _viewModel.StatusText = _viewModel.LayoutService.LastError ?? "Delete failed."; }
                 _viewModel.OperationDetails = string.Empty;

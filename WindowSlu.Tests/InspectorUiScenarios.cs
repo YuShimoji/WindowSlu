@@ -187,6 +187,24 @@ internal static class InspectorUiScenarios
             Assert.StartsWith("Restored preset", vm.History.Latest!.Message);
             Assert.False(vm.History.Records[1].CanUndo); // the deletion entry offers undo only once
 
+            // Each history Undo restores its own deletion, not the latest one; a stale entry restores nothing.
+            var olderPreset = vm.PresetService.CreatePreset("Older deleted preset");
+            var newerPreset = vm.PresetService.CreatePreset("Newer deleted preset");
+            picker.SelectedItem = olderPreset; Invoke(window, "DeletePreset_Click"); Pump(window);
+            var olderRecord = vm.History.Latest!;
+            picker.SelectedItem = newerPreset; Invoke(window, "DeletePreset_Click"); Pump(window);
+            var newerRecord = vm.History.Latest!;
+            Assert.Contains("Older deleted preset", olderRecord.Message);
+            Assert.True(olderRecord.RunUndo()); Pump(window);
+            Assert.Contains(olderPreset, vm.PresetService.Presets);
+            Assert.DoesNotContain(newerPreset, vm.PresetService.Presets);
+            Invoke(window, "UndoPresetDelete_Click"); Pump(window); // the Presets tab's Undo: latest remaining deletion
+            Assert.Contains(newerPreset, vm.PresetService.Presets);
+            int presetCount = vm.PresetService.Presets.Count;
+            Assert.True(newerRecord.RunUndo()); Pump(window);
+            Assert.Equal(presetCount, vm.PresetService.Presets.Count);
+            Assert.Equal("Preset 'Newer deleted preset' was already restored.", vm.History.Latest!.Message);
+
             if (output != null)
             {
                 foreach (var theme in new[] { Theme.Dark, Theme.Light })

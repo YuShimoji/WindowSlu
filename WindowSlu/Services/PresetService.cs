@@ -68,15 +68,28 @@ public class PresetService : System.ComponentModel.INotifyPropertyChanged
         if (!SavePresets()) { Presets.Insert(index, item); return false; }
         _deleted.Push((item, index)); NotifyUndo(); return true;
     }
-    public bool UndoDelete(out WindowPreset? restored)
+    public bool UndoDelete(out WindowPreset? restored) => UndoDelete(null, out restored);
+
+    /// <summary>
+    /// Restores one deletion: <paramref name="target"/> (a history entry's own item) or, when null, the latest one.
+    /// False when the target is not deleted any more (already restored) or saving failed; the deletion then stays undoable.
+    /// </summary>
+    public bool UndoDelete(WindowPreset? target, out WindowPreset? restored)
     {
         restored = null;
-        if (!CanUndoDeletion) return false;
-        var entry = _deleted.Peek();
+        var entries = _deleted.ToList(); // newest first
+        int position = target == null ? (entries.Count > 0 ? 0 : -1) : entries.FindIndex(e => ReferenceEquals(e.Item, target));
+        if (position < 0) return false;
+        var entry = entries[position];
         Presets.Insert(Math.Min(entry.Index, Presets.Count), entry.Item);
         if (!SavePresets()) { Presets.Remove(entry.Item); return false; }
-        restored = entry.Item; _deleted.Pop(); NotifyUndo(); return true;
+        entries.RemoveAt(position);
+        _deleted.Clear();
+        for (int i = entries.Count - 1; i >= 0; i--) _deleted.Push(entries[i]);
+        restored = entry.Item; NotifyUndo(); return true;
     }
+
+    public bool IsDeleted(WindowPreset item) => _deleted.Any(e => ReferenceEquals(e.Item, item));
 
     public void UpdatePreset(WindowPreset preset) { preset.ModifiedAt = DateTime.Now; SavePresets(); }
     public WindowPreset? GetPresetById(string presetId) => Presets.FirstOrDefault(p => p.Id == presetId);

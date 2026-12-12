@@ -12,6 +12,7 @@
 
 - 証跡: `D:\AI-Runs\WindowSlu\phase5-20261213\`（`tests-release.trx`、`publish\`、`WindowSlu-v2.4.0-win-x64.zip`）。通常の publish 先には出力していない。
 - PR: 本人の「PR を作成する」で [YuShimoji/WindowSlu#1](https://github.com/YuShimoji/WindowSlu/pull/1)（master ← 作業ブランチ）を作成した。CI（ci.yml）は作成時点で実行中、競合なし。
+- PR のレビュー指摘（自動レビュー、P2）への対応: 通知・履歴の Undo が共有スタックの最新の削除を戻していたため、プリセット A→B の順に削除して A の Undo を押すと B が復元されていた（Phase 2 で入れた不具合）。各記録の Undo は自分の削除項目だけを戻し、既に戻した項目なら「already restored」と表示して何もしないよう直した（`PresetService`/`LayoutService.UndoDelete(target, …)`）。単体テストと UI テストを追加し、修正前の動作に戻すと失敗することを確認。テスト87件成功。
 - 残り（本人の指示で実行）: PR の CI 成功を確認して master へ統合 → master の統合コミットに `v2.4.0` タグを push → release.yml が Release を作成。
 - 未確認: publish した exe の起動（この端末で起動すると通常プロファイルが作られるため行っていない）、GitHub Actions 上での release.yml の実行。Phase 1〜3 の未確認（通常起動での実操作、元の端末のホットキー、DPI混在）は変わらない。
 

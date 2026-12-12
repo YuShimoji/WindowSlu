@@ -20,7 +20,7 @@
 ## 使い方
 
 1.  **実行ファイルの入手**:
-    *   リリースページから最新の `WindowSlu.exe` をダウンロードします。
+    *   [GitHub Releases](https://github.com/YuShimoji/WindowSlu/releases) から最新の `WindowSlu-vX.Y.Z-win-x64.zip` をダウンロードして展開します（.NET 10 Desktop Runtime が必要です）。
     *   (または、このリポジトリをクローンしてビルドする場合、 `WindowSlu/bin/Release/net10.0-windows/win-x64/publish/` ディレクトリ内に生成されます)
 2.  **起動**:
     *   `WindowSlu.exe` をダブルクリックして実行します。

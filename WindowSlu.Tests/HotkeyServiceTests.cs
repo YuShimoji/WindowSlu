@@ -19,11 +19,11 @@ public sealed class HotkeyServiceTests : IDisposable
         var platform = new FakePlatform();
         using var service = new HotkeyService(IntPtr.Zero, settings, null, platform);
         Assert.True(service.RegisterPresetHotkey("preset-1", "Ctrl+Alt+F1"));
-        Assert.Equal(6, platform.Active.Count);
+        Assert.Equal(7, platform.Active.Count);
 
         service.ReloadSettings();
 
-        Assert.Equal(6, platform.Active.Count);
+        Assert.Equal(7, platform.Active.Count);
         Assert.Contains(platform.Active.Values, key => key == (uint)KeyInterop.VirtualKeyFromKey(Key.F1));
         Assert.Empty(service.LastRegistrationErrors);
     }
@@ -66,13 +66,13 @@ public sealed class HotkeyServiceTests : IDisposable
         var platform = new FakePlatform();
         using var service = new HotkeyService(IntPtr.Zero, settings, null, platform);
         Assert.True(service.RegisterPresetHotkey("preset", "Ctrl+Alt+F5"));
-        Assert.Equal(6, platform.Active.Count);
+        Assert.Equal(7, platform.Active.Count);
 
         service.UnregisterPresetHotkey("preset");
-        Assert.Equal(5, platform.Active.Count);
+        Assert.Equal(6, platform.Active.Count);
         Assert.True(service.RegisterPresetHotkey("preset", "Ctrl+Alt+F5"));
         service.ReloadSettings();
-        Assert.Equal(6, platform.Active.Count);
+        Assert.Equal(7, platform.Active.Count);
     }
 
     [Fact]

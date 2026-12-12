@@ -125,8 +125,35 @@ namespace WindowSlu
             // Each Settings row shows its registration result; until hotkeys are applied nothing is registered.
             HotkeyService.MarkGloballyOff(_settingsService.Settings.HotkeySettings);
 
+            // Start with Windows lives in HKCU\...\Run; an isolated host (tests) uses memory and never touches the registry.
+            Startup = new StartupRegistration(enableSystemHooks ? new RegistryStartupStore() : new MemoryStartupStore(), Environment.ProcessPath);
+            RefreshStartupControls();
+            if (enableSystemHooks && _settingsService.Settings.StartMinimized) WindowState = WindowState.Minimized; // hidden to the tray once loaded
+            if (Application.Current != null) Application.Current.SessionEnding += App_SessionEnding;
+
             Loaded += MainWindow_Loaded;
+            Closing += MainWindow_Closing;
             Closed += MainWindow_Closed;
+        }
+
+        public StartupRegistration Startup { get; }
+        /// <summary>True once WindowSlu is really exiting (tray Exit, Windows sign-out): closing no longer hides to the tray.</summary>
+        private bool _exiting;
+        private bool _trayHintShown;
+        private void App_SessionEnding(object? sender, SessionEndingCancelEventArgs e) => _exiting = true;
+
+        /// <summary>The close button hides to the tray only when asked to, while not exiting, and when a tray icon exists to come back.</summary>
+        public static bool ShouldHideOnClose(bool closeToTray, bool exiting, bool trayAvailable) => closeToTray && !exiting && trayAvailable;
+
+        private void MainWindow_Closing(object? sender, CancelEventArgs e)
+        {
+            if (!ShouldHideOnClose(_settingsService.Settings.CloseToTray, _exiting || Dispatcher.HasShutdownStarted, MyNotifyIcon != null)) return;
+            e.Cancel = true;
+            Hide();
+            if (_trayHintShown || MyNotifyIcon == null) return;
+            _trayHintShown = true;
+            MyNotifyIcon.ShowBalloonTip("WindowSlu is still running", "The close button hides WindowSlu to the tray. Use Exit in the tray menu to quit.",
+                Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
         }
 
         private void InitializeIndicatorTimer()
@@ -165,6 +192,12 @@ namespace WindowSlu
             if (action == HotkeyAction.ApplyPreset)
             {
                 HandleApplyPresetHotkey(setting.PresetId);
+                return;
+            }
+            // Emergency release works whatever window is in front, including when WindowSlu itself is hidden.
+            if (action == HotkeyAction.ReleaseAllClickThrough)
+            {
+                ReleaseAllClickThrough();
                 return;
             }
 
@@ -284,6 +317,14 @@ namespace WindowSlu
 
                     _contextMenu.Items.Add(new Separator());
 
+                    // Emergency: reachable even when a click-through window covers WindowSlu.
+                    var releaseItem = new MenuItem { Header = "Release all click-through" };
+                    releaseItem.Click += (s, e) => ReleaseAllClickThrough();
+                    _contextMenu.Items.Add(releaseItem);
+                    var resetItem = new MenuItem { Header = "Reset all to 100%" };
+                    resetItem.Click += (s, e) => SetAllWindowsOpacity(100);
+                    _contextMenu.Items.Add(resetItem);
+
                     // Quick Opacity
                     var opacityMenu = new MenuItem { Header = "Set All Opacity" };
                     var opacity100 = new MenuItem { Header = "100% (Opaque)" };
@@ -315,6 +356,9 @@ namespace WindowSlu
                     _contextMenu.Items.Add(_exitMenuItem);
 
                     MyNotifyIcon.ContextMenu = _contextMenu;
+                    // A resident tool: the tray icon (and its emergency items) stays available while the window is open.
+                    MyNotifyIcon.Visibility = Visibility.Visible;
+                    if (_settingsService.Settings.StartMinimized) { Hide(); WindowState = WindowState.Normal; }
                 }
             }
             catch (ResourceReferenceKeyNotFoundException ex)
@@ -346,6 +390,7 @@ namespace WindowSlu
             if (double.IsFinite(this.Height)) _settingsService.Settings.WindowHeight = this.Height;
 
             _themeService.ThemeChanged -= ThemeService_ThemeChanged;
+            if (Application.Current != null) Application.Current.SessionEnding -= App_SessionEnding;
 
             if (_viewModel.PresetService.LastError == null && !_viewModel.PresetService.SavePresets())
                 MessageBox.Show(_viewModel.PresetService.LastError, "Groups save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -815,10 +860,53 @@ namespace WindowSlu
 
         // --- Tray Icon ---
         private void TrayButton_Click(object sender, RoutedEventArgs e) { if(MyNotifyIcon != null) { Hide(); MyNotifyIcon.Visibility = Visibility.Visible; } }
-        private void ShowWindow() { if(MyNotifyIcon != null) { Show(); WindowState = WindowState.Normal; Activate(); MyNotifyIcon.Visibility = Visibility.Collapsed; } }
+        private void ShowWindow() { if(MyNotifyIcon != null) { Show(); WindowState = WindowState.Normal; Activate(); MyNotifyIcon.Visibility = Visibility.Visible; } }
         private void NotifyIcon_DoubleClick(object sender, RoutedEventArgs e) { ShowWindow(); }
         private void ShowMenuItem_Click(object sender, RoutedEventArgs e) { ShowWindow(); }
-        private void ExitMenuItem_Click(object sender, RoutedEventArgs e) { Close(); }
+        private void ExitMenuItem_Click(object sender, RoutedEventArgs e) { _exiting = true; Close(); }
+
+        /// <summary>Makes every managed window clickable again (tray, hotkey). Windows that were not click-through are untouched.</summary>
+        public WindowOperationResult ReleaseAllClickThrough()
+        {
+            var result = new WindowOperationResult();
+            foreach (var window in _viewModel.Windows.ToList())
+            {
+                if (!_viewModel.WindowService.IsClickThrough(window.Handle)) continue;
+                if (_viewModel.WindowService.SetClickThrough(window.Handle, false)) result.Succeeded++;
+                else { result.Failed++; result.Details.Add($"'{window.Title}' is still click-through"); }
+                window.IsClickThrough = _viewModel.WindowService.IsClickThrough(window.Handle);
+            }
+            if (result.Succeeded + result.Failed == 0) { _viewModel.StatusText = "Release click-through: no managed window was click-through."; }
+            else ShowOperationResult("Release click-through", result);
+            // The window may be hidden in the tray during an emergency: say what happened there too.
+            if (!IsVisible && MyNotifyIcon != null)
+                MyNotifyIcon.ShowBalloonTip("WindowSlu", _viewModel.StatusText, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
+            return result;
+        }
+
+        // --- Startup and tray settings ---
+        private void TrayPreference_Click(object sender, RoutedEventArgs e)
+        {
+            // Bound check boxes already changed the setting; save it now so it survives a crash.
+            _viewModel.StatusText = _settingsService.SaveSettings()
+                ? $"Tray: close button {(_settingsService.Settings.CloseToTray ? "hides to the tray" : "exits")}; start {(_settingsService.Settings.StartMinimized ? "hidden in the tray" : "with the window shown")} (saved)."
+                : _settingsService.LastError!;
+        }
+
+        private void StartWithWindows_Click(object sender, RoutedEventArgs e)
+        {
+            bool requested = StartWithWindowsCheck.IsChecked == true;
+            bool ok = Startup.SetEnabled(requested, out string message);
+            _viewModel.StatusText = ok ? message : message.StartsWith("Could not") || message.StartsWith("Cannot") ? message : "Could not change start with Windows; the actual state is shown.";
+            RefreshStartupControls();
+        }
+
+        /// <summary>Shows the registry's actual state: the check box is on only when this copy is registered.</summary>
+        private void RefreshStartupControls()
+        {
+            StartWithWindowsCheck.IsChecked = Startup.State == StartupState.Registered;
+            StartupStatusText.Text = Startup.Describe();
+        }
 
         private void SetAllWindowsOpacity(int opacity)
         {

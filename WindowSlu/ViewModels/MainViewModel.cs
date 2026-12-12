@@ -271,6 +271,7 @@ namespace WindowSlu.ViewModels
             LayoutService = new LayoutService(windowService, dataDirectory == null ? null : System.IO.Path.Combine(dataDirectory, "layouts.json"));
             SplitArrangementService = new SplitArrangementService(windowService);
             _mainWindow = mainWindow;
+            _enableSystemHooks = enableSystemHooks;
 
             _updateTimer = new DispatcherTimer
             {
@@ -283,21 +284,43 @@ namespace WindowSlu.ViewModels
             History.PropertyChanged += HistoryChanged;
         }
 
+        private readonly bool _enableSystemHooks;
+        private bool _refreshRequested;
+
+        /// <summary>Polling interval while window events drive the refresh: only a safety net for missed events.</summary>
+        public static readonly TimeSpan FallbackPollingInterval = TimeSpan.FromSeconds(8);
+        public static readonly TimeSpan PollingInterval = TimeSpan.FromSeconds(2);
+        public WindowEventWatcher? EventWatcher { get; private set; }
+        public TimeSpan CurrentPollingInterval => _updateTimer.Interval;
+
         public void Start()
         {
+            // An isolated host never installs system hooks; it keeps the plain polling.
+            if (_enableSystemHooks)
+            {
+                EventWatcher = new WindowEventWatcher(() => _ = RefreshWindowList(), _dispatcher)
+                {
+                    IsKnown = handle => Windows.Any(w => w.Handle == handle)
+                };
+                if (!EventWatcher.Start()) EventWatcher = null;
+            }
+            _updateTimer.Interval = EventWatcher != null ? FallbackPollingInterval : PollingInterval;
             _updateTimer.Start();
         }
 
         public void Stop()
         {
             _updateTimer.Stop();
+            EventWatcher?.Dispose();
             LinkedDragService?.Dispose();
         }
 
         public async Task RefreshWindowList()
         {
-            if (_refreshing) return;
+            // A request during a running refresh is not dropped: one more refresh follows it.
+            if (_refreshing) { _refreshRequested = true; return; }
             _refreshing = true;
+            _refreshRequested = false;
             try
             {
                 var newWindows = await Task.Run(() => WindowService.GetAllWindows());
@@ -368,6 +391,7 @@ namespace WindowSlu.ViewModels
                 });
             }
             finally { _refreshing = false; }
+            if (_refreshRequested) await RefreshWindowList();
         }
 
         /// <summary>

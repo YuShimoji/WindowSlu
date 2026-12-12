@@ -19,7 +19,8 @@ public class SettingsService
         var missing = ApplicationSettings.CreateDefaultHotkeys()
             .Where(defaultKey => !Settings.HotkeySettings.Any(key => key.Action == defaultKey.Action)).ToList();
         Settings.HotkeySettings.AddRange(missing);
-        if (error == null && (!File.Exists(_settingsFilePath) || missing.Count > 0)) SaveSettings();
+        // Rows for actions added in later versions are appended in memory; the file is rewritten only by a real save.
+        if (error == null && !File.Exists(_settingsFilePath)) SaveSettings();
     }
 
     public bool SaveSettings()

@@ -164,10 +164,11 @@ internal static class ReliabilityUiScenarios
             Assert.False(rows[2].IsEnabled);
             Assert.Equal(HotkeyRegistrationState.Pending, rows[2].RegistrationState);
             hotkeys.ReloadSettings(); Pump(window);
-            Assert.Equal(new[] { "Conflict", "Registered", "Disabled", "Registered", "Registered" }, StatusTexts(window));
+            // The emergency release row is appended to the legacy profile and registers like the others.
+            Assert.Equal(new[] { "Conflict", "Registered", "Disabled", "Registered", "Registered", "Registered" }, StatusTexts(window));
             Assert.Contains("1409", rows[0].RegistrationDetail);
             Assert.Contains(Visuals<TextBlock>((ItemsControl)window.FindName("HotkeySettingsList")), t => t.Text == rows[0].RegistrationDetail);
-            Assert.Equal(new[] { "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Ctrl+Alt+T", "Ctrl+Alt+C", "Ctrl+Alt+Shift+A" },
+            Assert.Equal(new[] { "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Ctrl+Alt+T", "Ctrl+Alt+C", "Ctrl+Alt+Shift+A", "Ctrl+Alt+Shift+Escape" },
                 new SettingsService(settingsPath).Settings.HotkeySettings.Select(h => h.Keys));
 
             // 5) No Japanese text remains in any tab, including tooltips.

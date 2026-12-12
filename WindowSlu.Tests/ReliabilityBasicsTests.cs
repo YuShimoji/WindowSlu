@@ -75,7 +75,8 @@ public sealed class ReliabilityBasicsTests : IDisposable
 
         Assert.Equal("Light", settings.Settings.Theme);
         Assert.Equal(ThemePreference.Light, ThemeService.ParseMode(settings.Settings.Theme));
-        Assert.Equal(new[] { "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Ctrl+Alt+T", "Ctrl+Alt+C", "Ctrl+Alt+Shift+A" }, settings.Settings.HotkeySettings.Select(h => h.Keys));
+        // Saved rows stay as they are; the emergency release row added later is appended in memory only.
+        Assert.Equal(new[] { "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Ctrl+Alt+T", "Ctrl+Alt+C", "Ctrl+Alt+Shift+A", "Ctrl+Alt+Shift+Escape" }, settings.Settings.HotkeySettings.Select(h => h.Keys));
         Assert.Equal(before, File.ReadAllText(legacy)); // loading never rewrites saved assignments
     }
 
@@ -83,7 +84,7 @@ public sealed class ReliabilityBasicsTests : IDisposable
     public void DefaultHotkeysAvoidCtrlAltOnlyCombinations()
     {
         var defaults = ApplicationSettings.CreateDefaultHotkeys();
-        Assert.Equal(new[] { HotkeyAction.IncreaseOpacity, HotkeyAction.DecreaseOpacity, HotkeyAction.ToggleTopMost, HotkeyAction.ToggleClickThrough, HotkeyAction.SetAllTo80 },
+        Assert.Equal(new[] { HotkeyAction.IncreaseOpacity, HotkeyAction.DecreaseOpacity, HotkeyAction.ToggleTopMost, HotkeyAction.ToggleClickThrough, HotkeyAction.SetAllTo80, HotkeyAction.ReleaseAllClickThrough },
             defaults.Select(h => h.Action));
         Assert.All(defaults, h => Assert.Equal(ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift, h.Modifiers));
         Assert.Equal(defaults.Count, defaults.Select(h => h.Key).Distinct().Count());
@@ -114,9 +115,10 @@ public sealed class ReliabilityBasicsTests : IDisposable
         Assert.Equal(HotkeyRegistrationState.Disabled, rows[2].RegistrationState);
         Assert.Equal(HotkeyRegistrationState.Invalid, rows[3].RegistrationState);
         Assert.Equal(HotkeyRegistrationState.Registered, rows[4].RegistrationState);
-        Assert.Equal(HotkeyRegistrationState.Conflict, rows[5].RegistrationState);
-        Assert.Contains("SetAllTo80", rows[5].RegistrationDetail);
-        Assert.Single(platform.Active); // only the valid, free row is held
+        Assert.Equal(HotkeyRegistrationState.Registered, rows[5].RegistrationState); // ReleaseAllClickThrough
+        Assert.Equal(HotkeyRegistrationState.Conflict, rows[6].RegistrationState);
+        Assert.Contains("SetAllTo80", rows[6].RegistrationDetail);
+        Assert.Equal(2, platform.Active.Count); // only the valid, free rows are held
         Assert.Equal(3, service.LastRegistrationErrors.Count);
 
         platform.Errors.Clear();

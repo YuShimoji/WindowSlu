@@ -35,6 +35,14 @@ namespace WindowSlu.Models
         [JsonPropertyName("linked_drag_enabled")]
         public bool LinkedDragEnabled { get; set; } = true;
 
+        /// <summary>The close button (×) hides WindowSlu to the tray instead of exiting. Off keeps the original behavior.</summary>
+        [JsonPropertyName("close_to_tray")]
+        public bool CloseToTray { get; set; } = false;
+
+        /// <summary>Every launch starts hidden in the tray.</summary>
+        [JsonPropertyName("start_minimized")]
+        public bool StartMinimized { get; set; } = false;
+
         /// <summary>
         /// Defaults use Ctrl+Alt+Shift: Ctrl+Alt+arrows are taken by graphics-driver screen rotation on many PCs.
         /// Only new profiles and "Reset to Defaults" use them; saved assignments are loaded unchanged.
@@ -48,7 +56,9 @@ namespace WindowSlu.Models
                 new HotkeySetting { Action = HotkeyAction.DecreaseOpacity,   Key = Key.Down, Modifiers = Combo, Parameter = 5,  IsEnabled = true },
                 new HotkeySetting { Action = HotkeyAction.ToggleTopMost,     Key = Key.T,    Modifiers = Combo, Parameter = 0,  IsEnabled = true },
                 new HotkeySetting { Action = HotkeyAction.ToggleClickThrough,Key = Key.C,    Modifiers = Combo, Parameter = 0,  IsEnabled = true },
-                new HotkeySetting { Action = HotkeyAction.SetAllTo80,        Key = Key.A,    Modifiers = Combo, Parameter = 80, IsEnabled = true }
+                new HotkeySetting { Action = HotkeyAction.SetAllTo80,        Key = Key.A,    Modifiers = Combo, Parameter = 80, IsEnabled = true },
+                // Emergency release; existing profiles get this row appended once, their other rows stay as saved.
+                new HotkeySetting { Action = HotkeyAction.ReleaseAllClickThrough, Key = Key.Escape, Modifiers = Combo, Parameter = 0, IsEnabled = true }
             };
         }
 

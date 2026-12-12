@@ -1,6 +1,6 @@
 # WindowSlu 開発申し送り
 
-## 2026-12-13 Phase 5：v2.4.0 リリース準備（文書・zip 整理完了、統合とタグは指示待ち）
+## 2026-12-13 Phase 5：v2.4.0 リリース準備（文書・zip 整理完了、PR #1 作成済み、統合とタグは指示待ち）
 
 本人依頼: Phase 3 の報告後に「Phase 5 に進む」。リポジトリ内で完結する作業を行い、作業ブランチに commit/push した。master への統合・PR・`v2.4.0` タグは、最初の依頼の「指示があるまで行わない」と公開（GitHub Release の作成）に当たるため行っていない。
 
@@ -11,7 +11,8 @@
 | 版とリリースの仕組み | `WindowSlu.csproj` に `<Version>2.4.0</Version>`、`release.yml` に `generate_release_notes: true` を追加。README の入手方法を Releases の zip と .NET 10 Desktop Runtime に合わせた | Release 構成でテスト86件成功。release.yml と同じ publish を専用フォルダへ出し、exe の FileVersion 2.4.0.0 と zip 作成（0.6 MB）を確認 |
 
 - 証跡: `D:\AI-Runs\WindowSlu\phase5-20261213\`（`tests-release.trx`、`publish\`、`WindowSlu-v2.4.0-win-x64.zip`）。通常の publish 先には出力していない。
-- 残り（本人の指示で実行）: 作業ブランチを master へ統合（PR で ci.yml を通す）→ master の統合コミットに `v2.4.0` タグを push → release.yml が Release を作成。
+- PR: 本人の「PR を作成する」で [YuShimoji/WindowSlu#1](https://github.com/YuShimoji/WindowSlu/pull/1)（master ← 作業ブランチ）を作成した。CI（ci.yml）は作成時点で実行中、競合なし。
+- 残り（本人の指示で実行）: PR の CI 成功を確認して master へ統合 → master の統合コミットに `v2.4.0` タグを push → release.yml が Release を作成。
 - 未確認: publish した exe の起動（この端末で起動すると通常プロファイルが作られるため行っていない）、GitHub Actions 上での release.yml の実行。Phase 1〜3 の未確認（通常起動での実操作、元の端末のホットキー、DPI混在）は変わらない。
 
 ## 2026-12-13 Phase 3：常駐ツールとしての完成度（実装・ローカル検証完了）

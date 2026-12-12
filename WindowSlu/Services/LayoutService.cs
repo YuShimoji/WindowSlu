@@ -77,15 +77,28 @@ public class LayoutService : System.ComponentModel.INotifyPropertyChanged
         if (!SaveLayouts()) { Layouts.Insert(index, item); return false; }
         _deleted.Push((item, index)); NotifyUndo(); return true;
     }
-    public bool UndoDelete(out WindowLayout? restored)
+    public bool UndoDelete(out WindowLayout? restored) => UndoDelete(null, out restored);
+
+    /// <summary>
+    /// Restores one deletion: <paramref name="target"/> (a history entry's own item) or, when null, the latest one.
+    /// False when the target is not deleted any more (already restored) or saving failed; the deletion then stays undoable.
+    /// </summary>
+    public bool UndoDelete(WindowLayout? target, out WindowLayout? restored)
     {
         restored = null;
-        if (!CanUndoDeletion) return false;
-        var entry = _deleted.Peek();
+        var entries = _deleted.ToList(); // newest first
+        int position = target == null ? (entries.Count > 0 ? 0 : -1) : entries.FindIndex(e => ReferenceEquals(e.Item, target));
+        if (position < 0) return false;
+        var entry = entries[position];
         Layouts.Insert(Math.Min(entry.Index, Layouts.Count), entry.Item);
         if (!SaveLayouts()) { Layouts.Remove(entry.Item); return false; }
-        restored = entry.Item; _deleted.Pop(); NotifyUndo(); return true;
+        entries.RemoveAt(position);
+        _deleted.Clear();
+        for (int i = entries.Count - 1; i >= 0; i--) _deleted.Push(entries[i]);
+        restored = entry.Item; NotifyUndo(); return true;
     }
+
+    public bool IsDeleted(WindowLayout item) => _deleted.Any(e => ReferenceEquals(e.Item, item));
 
     public void UpdateLayout(WindowLayout layout, IEnumerable<WindowInfo> windows)
     {

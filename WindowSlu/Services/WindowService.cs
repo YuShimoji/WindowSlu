@@ -305,6 +305,21 @@ namespace WindowSlu.Services
             }
         }
 
+        /// <summary>Sets click-through to the requested state (not a toggle) and reports whether the window now has it.</summary>
+        public virtual bool SetClickThrough(IntPtr hWnd, bool enabled)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            int exStyle = GetWindowLong(hWnd, GWL_EXSTYLE);
+            bool current = (exStyle & 0x20) != 0; // WS_EX_TRANSPARENT
+            if (current != enabled)
+            {
+                int next = enabled ? exStyle | 0x20 | WS_EX_LAYERED : exStyle & ~0x20;
+                if (SetWindowLong(hWnd, GWL_EXSTYLE, next) == 0)
+                    LoggingService.LogError($"SetWindowLong failed for window {hWnd} while setting click-through to {enabled}. Win32Error: {Marshal.GetLastWin32Error()}");
+            }
+            return IsClickThrough(hWnd) == enabled;
+        }
+
         public virtual bool IsClickThrough(IntPtr hWnd)
         {
             if (hWnd == IntPtr.Zero) return false;

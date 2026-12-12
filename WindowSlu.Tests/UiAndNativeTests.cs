@@ -50,10 +50,12 @@ public class UiAndNativeTests
         RunSta(() =>
         {
             string directory = Path.Combine(Path.GetTempPath(), "WindowSlu.UiTests", Guid.NewGuid().ToString("N"));
-            var app = new App();
+            var app = new App(showMainWindowOnStartup: false);
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             app.InitializeComponent();
-            app.ChangeTheme(WindowSlu.Theme.Dark);
+            // A fresh profile follows "System"; keep it independent of this machine's Windows theme.
+            app.Themes.ReadSystemTheme = () => WindowSlu.Services.Theme.Dark;
+            app.UseTheme(WindowSlu.Services.Theme.Dark);
             MainWindow? window = null;
             try
             {
@@ -141,7 +143,13 @@ public class UiAndNativeTests
                 var tree = (TreeView)window.FindName("WindowTreeView");
                 var groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group)!;
                 Assert.NotNull(groupItem);
+                // Search results are shown only while searching; the tree is the full list.
+                Assert.False(allWindowsList.IsVisible);
+                viewModel.WindowFilterText = "split";
+                initialContent.Measure(new Size(525, 700)); initialContent.Arrange(new Rect(0, 0, 525, 700)); initialContent.UpdateLayout();
                 Assert.Contains(FindVisual<TextBlock>(allWindowsList), block => block.Text == first.Title);
+                Assert.DoesNotContain(FindVisual<TextBlock>(allWindowsList), block => block.Text == outsider.Title);
+                viewModel.WindowFilterText = string.Empty;
                 groupItem.IsSelected = true;
                 allWindowsList.SelectedItem = outsider;
                 Assert.False(groupItem.IsSelected);
@@ -172,6 +180,9 @@ public class UiAndNativeTests
                     }
                 }
                 UiImprovementScenarios.Run(app);
+                ReliabilityUiScenarios.Run(app);
+                InspectorUiScenarios.Run(app);
+                ResidentUiScenarios.Run(app);
                 viewModel.Windows.Clear();
                 Invoke(window, "DeleteGroup_Click");
                 Assert.Empty(viewModel.WindowGroups);

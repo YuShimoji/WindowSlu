@@ -25,12 +25,13 @@ namespace WindowSlu
     /// </summary>
     public partial class MainWindow : Window, INotifyPropertyChanged
     {
-        private WindowInfo? _selectedWindowInfo;
+        // One source of truth for the operation target: the view model's selection (also what the inspector shows).
+        private WindowInfo? _selectedWindowInfo { get => _viewModel.SelectedWindow; set => _viewModel.SelectedWindow = value; }
         private readonly ThemeService _themeService;
         private readonly SettingsService _settingsService;
         private HotkeyService? _hotkeyService;
         private GlobalMouseHookService? _globalMouseHookService;
-        private Services.Theme _currentTheme = Services.Theme.Dark;
+        private bool _syncingThemeControls;
         private IntPtr _hwnd;
 
         private Hardcodet.Wpf.TaskbarNotification.TaskbarIcon? MyNotifyIcon;
@@ -51,7 +52,7 @@ namespace WindowSlu
             InitializeIndicatorTimer();
 
             var windowService = windowServiceOverride ?? new WindowService();
-            _themeService = new ThemeService();
+            _themeService = (Application.Current as App)?.Themes ?? new ThemeService();
             _settingsService = new SettingsService(dataDirectory == null ? null : System.IO.Path.Combine(dataDirectory, "settings.json"));
             _viewModel = new MainViewModel(_settingsService, windowService, this, dataDirectory, enableSystemHooks);
             this.DataContext = _viewModel;
@@ -118,15 +119,41 @@ namespace WindowSlu
                 LoggingService.LogError($"Failed to initialize GlobalMouseHookService: {ex.Message}");
             }
 
-            // Apply saved theme
-            if (Enum.TryParse<Services.Theme>(_settingsService.Settings.Theme, out var savedTheme))
-            {
-                _currentTheme = savedTheme;
-                _themeService.ApplyTheme(_currentTheme);
-            }
+            // The saved mode is the only theme source; System alone follows later Windows changes.
+            _themeService.ThemeChanged += ThemeService_ThemeChanged;
+            _themeService.SetMode(ThemeService.ParseMode(_settingsService.Settings.Theme));
+            // Each Settings row shows its registration result; until hotkeys are applied nothing is registered.
+            HotkeyService.MarkGloballyOff(_settingsService.Settings.HotkeySettings);
+
+            // Start with Windows lives in HKCU\...\Run; an isolated host (tests) uses memory and never touches the registry.
+            Startup = new StartupRegistration(enableSystemHooks ? new RegistryStartupStore() : new MemoryStartupStore(), Environment.ProcessPath);
+            RefreshStartupControls();
+            if (enableSystemHooks && _settingsService.Settings.StartMinimized) WindowState = WindowState.Minimized; // hidden to the tray once loaded
+            if (Application.Current != null) Application.Current.SessionEnding += App_SessionEnding;
 
             Loaded += MainWindow_Loaded;
+            Closing += MainWindow_Closing;
             Closed += MainWindow_Closed;
+        }
+
+        public StartupRegistration Startup { get; }
+        /// <summary>True once WindowSlu is really exiting (tray Exit, Windows sign-out): closing no longer hides to the tray.</summary>
+        private bool _exiting;
+        private bool _trayHintShown;
+        private void App_SessionEnding(object? sender, SessionEndingCancelEventArgs e) => _exiting = true;
+
+        /// <summary>The close button hides to the tray only when asked to, while not exiting, and when a tray icon exists to come back.</summary>
+        public static bool ShouldHideOnClose(bool closeToTray, bool exiting, bool trayAvailable) => closeToTray && !exiting && trayAvailable;
+
+        private void MainWindow_Closing(object? sender, CancelEventArgs e)
+        {
+            if (!ShouldHideOnClose(_settingsService.Settings.CloseToTray, _exiting || Dispatcher.HasShutdownStarted, MyNotifyIcon != null)) return;
+            e.Cancel = true;
+            Hide();
+            if (_trayHintShown || MyNotifyIcon == null) return;
+            _trayHintShown = true;
+            MyNotifyIcon.ShowBalloonTip("WindowSlu is still running", "The close button hides WindowSlu to the tray. Use Exit in the tray menu to quit.",
+                Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
         }
 
         private void InitializeIndicatorTimer()
@@ -165,6 +192,12 @@ namespace WindowSlu
             if (action == HotkeyAction.ApplyPreset)
             {
                 HandleApplyPresetHotkey(setting.PresetId);
+                return;
+            }
+            // Emergency release works whatever window is in front, including when WindowSlu itself is hidden.
+            if (action == HotkeyAction.ReleaseAllClickThrough)
+            {
+                ReleaseAllClickThrough();
                 return;
             }
 
@@ -284,6 +317,14 @@ namespace WindowSlu
 
                     _contextMenu.Items.Add(new Separator());
 
+                    // Emergency: reachable even when a click-through window covers WindowSlu.
+                    var releaseItem = new MenuItem { Header = "Release all click-through" };
+                    releaseItem.Click += (s, e) => ReleaseAllClickThrough();
+                    _contextMenu.Items.Add(releaseItem);
+                    var resetItem = new MenuItem { Header = "Reset all to 100%" };
+                    resetItem.Click += (s, e) => SetAllWindowsOpacity(100);
+                    _contextMenu.Items.Add(resetItem);
+
                     // Quick Opacity
                     var opacityMenu = new MenuItem { Header = "Set All Opacity" };
                     var opacity100 = new MenuItem { Header = "100% (Opaque)" };
@@ -315,6 +356,9 @@ namespace WindowSlu
                     _contextMenu.Items.Add(_exitMenuItem);
 
                     MyNotifyIcon.ContextMenu = _contextMenu;
+                    // A resident tool: the tray icon (and its emergency items) stays available while the window is open.
+                    MyNotifyIcon.Visibility = Visibility.Visible;
+                    if (_settingsService.Settings.StartMinimized) { Hide(); WindowState = WindowState.Normal; }
                 }
             }
             catch (ResourceReferenceKeyNotFoundException ex)
@@ -345,8 +389,8 @@ namespace WindowSlu
             if (double.IsFinite(this.Width)) _settingsService.Settings.WindowWidth = this.Width;
             if (double.IsFinite(this.Height)) _settingsService.Settings.WindowHeight = this.Height;
 
-            // Save current theme
-            _settingsService.Settings.Theme = _currentTheme.ToString();
+            _themeService.ThemeChanged -= ThemeService_ThemeChanged;
+            if (Application.Current != null) Application.Current.SessionEnding -= App_SessionEnding;
 
             if (_viewModel.PresetService.LastError == null && !_viewModel.PresetService.SavePresets())
                 MessageBox.Show(_viewModel.PresetService.LastError, "Groups save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -426,14 +470,109 @@ namespace WindowSlu
         private void CloseButton_Click(object sender, RoutedEventArgs e) { Close(); }
         private void WindowListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            _selectedWindowInfo = (sender as ListView)?.SelectedItem as WindowInfo;
-            _viewModel.SelectedWindow = _selectedWindowInfo;
-            if (_selectedWindowInfo != null)
+            // Losing the list selection (the tree took over, or the results were refreshed) keeps the current target.
+            if ((sender as ListView)?.SelectedItem is not WindowInfo info) return;
+            _selectedWindowInfo = info;
+            _viewModel.SelectedWindow = info;
+            ClearTreeSelection(WindowTreeView);
+            _viewModel.SelectedGroup = null;
+            RevealWindowControls(info);
+        }
+
+        // --- Search (quick jump) ---
+        private void WindowFilterTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
             {
-                ClearTreeSelection(WindowTreeView);
-                _viewModel.SelectedGroup = null;
-                RevealWindowControls(_selectedWindowInfo);
+                var target = AllWindowsListView.SelectedItem as WindowInfo ?? _viewModel.FilteredWindows.Cast<WindowInfo>().FirstOrDefault();
+                if (target == null || !SelectWindowInTree(target, focus: true))
+                    _viewModel.StatusText = _viewModel.IsSearching ? "No matching window to select." : "Type part of a window title or process name first.";
+                e.Handled = true;
             }
+            else if (e.Key == Key.Down && _viewModel.IsSearching && AllWindowsListView.Items.Count > 0)
+            {
+                if (AllWindowsListView.SelectedIndex < 0) AllWindowsListView.SelectedIndex = 0;
+                AllWindowsListView.UpdateLayout();
+                (AllWindowsListView.ItemContainerGenerator.ContainerFromIndex(AllWindowsListView.SelectedIndex) as ListViewItem)?.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && WindowFilterTextBox.Text.Length > 0)
+            {
+                WindowFilterTextBox.Clear();
+                e.Handled = true;
+            }
+        }
+
+        private void AllWindowsListView_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && AllWindowsListView.SelectedItem is WindowInfo info) { SelectWindowInTree(info, focus: true); e.Handled = true; }
+            else if (e.Key == Key.Up && AllWindowsListView.SelectedIndex <= 0) { WindowFilterTextBox.Focus(); e.Handled = true; }
+        }
+
+        private void AllWindowsListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (AllWindowsListView.SelectedItem is WindowInfo info) SelectWindowInTree(info, focus: true);
+        }
+
+        /// <summary>Selects the window's row in the tree (expanding its group), so the inspector shows it.</summary>
+        internal bool SelectWindowInTree(WindowInfo info, bool focus)
+        {
+            var group = _viewModel.WindowGroups.FirstOrDefault(g => g.Windows.Any(w => w.Handle == info.Handle));
+            if (group == null) return false;
+            var item = group.Windows.First(w => w.Handle == info.Handle);
+            group.IsExpanded = true;
+            WindowTreeView.UpdateLayout();
+            if (WindowTreeView.ItemContainerGenerator.ContainerFromItem(group) is not TreeViewItem parent) return false;
+            parent.IsExpanded = true; parent.UpdateLayout();
+            if (parent.ItemContainerGenerator.ContainerFromItem(item) is not TreeViewItem row) return false;
+            row.IsSelected = true;
+            row.BringIntoView();
+            if (focus) row.Focus();
+            return true;
+        }
+
+        // --- Inspector placement ---
+        /// <summary>From this width of the Windows tab body the inspector sits to the right of the tree instead of below it.</summary>
+        public const double SideInspectorMinWidth = 760;
+        public const double SideInspectorWidth = 370;
+        /// <summary>Default inspector height below the tree; the splitter changes it and the last height is kept.</summary>
+        public const double BottomInspectorHeight = 180;
+        private double _bottomInspectorHeight = BottomInspectorHeight;
+        public bool IsInspectorBeside => Grid.GetColumn(InspectorPanel) == 1;
+
+        private void WindowsBody_SizeChanged(object sender, SizeChangedEventArgs e) => PlaceInspector(e.NewSize.Width);
+
+        private void PlaceInspector(double width)
+        {
+            bool beside = width >= SideInspectorMinWidth;
+            if (beside == IsInspectorBeside && InspectorColumn.Width.Value == (beside ? SideInspectorWidth : 0)) return;
+            if (beside && InspectorRow.ActualHeight > 0) _bottomInspectorHeight = InspectorRow.ActualHeight;
+            Grid.SetRow(InspectorPanel, beside ? 0 : 2);
+            Grid.SetRowSpan(InspectorPanel, beside ? 3 : 1);
+            Grid.SetColumn(InspectorPanel, beside ? 1 : 0);
+            InspectorColumn.Width = new GridLength(beside ? SideInspectorWidth : 0);
+            InspectorSplitter.Visibility = beside ? Visibility.Collapsed : Visibility.Visible;
+            InspectorRow.MinHeight = beside ? 0 : 80;
+            InspectorRow.Height = new GridLength(beside ? 0 : _bottomInspectorHeight);
+            InspectorPanel.Margin = beside ? new Thickness(0, 0, 10, 0) : new Thickness(10, 4, 10, 0);
+            InspectorPanel.Padding = beside ? new Thickness(10, 0, 0, 0) : new Thickness(0, 4, 0, 0);
+            InspectorPanel.SetResourceReference(Border.BorderBrushProperty, "BorderColor");
+            InspectorPanel.BorderThickness = beside ? new Thickness(1, 0, 0, 0) : new Thickness(0);
+        }
+
+        // --- Toast and operation history ---
+        private void HistoryToggle_Click(object sender, RoutedEventArgs e) => _viewModel.History.IsPanelOpen = !_viewModel.History.IsPanelOpen;
+        private void ToastClose_Click(object sender, RoutedEventArgs e) => _viewModel.History.DismissToast();
+        private void ToastDetails_Click(object sender, RoutedEventArgs e) => _viewModel.History.IsPanelOpen = true;
+        private void ToastUndo_Click(object sender, RoutedEventArgs e)
+        {
+            var record = _viewModel.History.Toast;
+            _viewModel.History.DismissToast();
+            record?.RunUndo();
+        }
+        private void HistoryUndo_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: OperationRecord record }) record.RunUndo();
         }
 
         private void WindowTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -616,14 +755,10 @@ namespace WindowSlu
         {
             if (sender is Button button && button.Tag is WindowGroup group)
             {
-                // ボタンの親要素からTextBoxを探す
-                var parent = button.Parent as Panel;
-                if (parent == null) return;
-
-                var widthBox = parent.Children.OfType<TextBox>().FirstOrDefault(t => t.Name == "GroupWidthTextBox");
-                var heightBox = parent.Children.OfType<TextBox>().FirstOrDefault(t => t.Name == "GroupHeightTextBox");
-                if (!int.TryParse(widthBox?.Text, out int width) || !int.TryParse(heightBox?.Text, out int height) || width <= 0 || height <= 0)
-                { _viewModel.StatusText = "Enter positive whole numbers for both group dimensions (px); no windows were changed."; return; }
+                // The inputs are bound to the group: they start from the first window's actual size.
+                if (!int.TryParse(group.SizeWidthText, out int width) || !int.TryParse(group.SizeHeightText, out int height)
+                    || width <= 0 || height <= 0 || width > 16384 || height > 16384)
+                { _viewModel.StatusText = "Enter whole numbers from 1 to 16384 for both group dimensions (px); no windows were changed."; return; }
 
                 var result = new WindowOperationResult();
                 foreach (var window in group.Windows)
@@ -633,14 +768,47 @@ namespace WindowSlu
                     if (changed) result.Succeeded++;
                     else { result.Failed++; result.Details.Add($"'{window.Title}': actual {window.Width} x {window.Height} px"); }
                 }
+                // Show what the windows actually became, not the request.
+                group.SyncSizeInputs(force: true);
                 ShowOperationResult("Group resize", result);
             }
         }
 
         private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
         {
-            _currentTheme = _currentTheme == Services.Theme.Dark ? Services.Theme.Light : Services.Theme.Dark;
-            _themeService.ApplyTheme(_currentTheme);
+            _themeService.ToggleExplicit();
+            PersistThemeMode();
+        }
+
+        private void ThemePreference_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_syncingThemeControls || sender is not RadioButton { Tag: ThemePreference mode } || mode == _themeService.Mode) return;
+            _themeService.SetMode(mode);
+            PersistThemeMode();
+        }
+
+        private void PersistThemeMode()
+        {
+            _settingsService.Settings.Theme = _themeService.Mode.ToString();
+            _viewModel.StatusText = _settingsService.SaveSettings()
+                ? $"Theme: {_themeService.Describe()} (saved)" : _settingsService.LastError!;
+            _viewModel.OperationDetails = string.Empty;
+        }
+
+        private void ThemeService_ThemeChanged(object? sender, EventArgs e)
+        {
+            _syncingThemeControls = true;
+            try
+            {
+                ThemeSystemRadio.IsChecked = _themeService.Mode == ThemePreference.System;
+                ThemeLightRadio.IsChecked = _themeService.Mode == ThemePreference.Light;
+                ThemeDarkRadio.IsChecked = _themeService.Mode == ThemePreference.Dark;
+            }
+            finally { _syncingThemeControls = false; }
+            ThemeStatusText.Text = _themeService.Mode == ThemePreference.System
+                ? $"Following Windows (currently {_themeService.EffectiveTheme})."
+                : $"{_themeService.Mode} is kept even when Windows changes its theme.";
+            ThemeToggleButton.ToolTip = $"Theme: {_themeService.Describe()}. Click to switch to {(_themeService.EffectiveTheme == Services.Theme.Dark ? "Light" : "Dark")}.";
         }
 
         // --- Drag & Drop Event Handlers ---
@@ -692,10 +860,53 @@ namespace WindowSlu
 
         // --- Tray Icon ---
         private void TrayButton_Click(object sender, RoutedEventArgs e) { if(MyNotifyIcon != null) { Hide(); MyNotifyIcon.Visibility = Visibility.Visible; } }
-        private void ShowWindow() { if(MyNotifyIcon != null) { Show(); WindowState = WindowState.Normal; Activate(); MyNotifyIcon.Visibility = Visibility.Collapsed; } }
+        private void ShowWindow() { if(MyNotifyIcon != null) { Show(); WindowState = WindowState.Normal; Activate(); MyNotifyIcon.Visibility = Visibility.Visible; } }
         private void NotifyIcon_DoubleClick(object sender, RoutedEventArgs e) { ShowWindow(); }
         private void ShowMenuItem_Click(object sender, RoutedEventArgs e) { ShowWindow(); }
-        private void ExitMenuItem_Click(object sender, RoutedEventArgs e) { Close(); }
+        private void ExitMenuItem_Click(object sender, RoutedEventArgs e) { _exiting = true; Close(); }
+
+        /// <summary>Makes every managed window clickable again (tray, hotkey). Windows that were not click-through are untouched.</summary>
+        public WindowOperationResult ReleaseAllClickThrough()
+        {
+            var result = new WindowOperationResult();
+            foreach (var window in _viewModel.Windows.ToList())
+            {
+                if (!_viewModel.WindowService.IsClickThrough(window.Handle)) continue;
+                if (_viewModel.WindowService.SetClickThrough(window.Handle, false)) result.Succeeded++;
+                else { result.Failed++; result.Details.Add($"'{window.Title}' is still click-through"); }
+                window.IsClickThrough = _viewModel.WindowService.IsClickThrough(window.Handle);
+            }
+            if (result.Succeeded + result.Failed == 0) { _viewModel.StatusText = "Release click-through: no managed window was click-through."; }
+            else ShowOperationResult("Release click-through", result);
+            // The window may be hidden in the tray during an emergency: say what happened there too.
+            if (!IsVisible && MyNotifyIcon != null)
+                MyNotifyIcon.ShowBalloonTip("WindowSlu", _viewModel.StatusText, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
+            return result;
+        }
+
+        // --- Startup and tray settings ---
+        private void TrayPreference_Click(object sender, RoutedEventArgs e)
+        {
+            // Bound check boxes already changed the setting; save it now so it survives a crash.
+            _viewModel.StatusText = _settingsService.SaveSettings()
+                ? $"Tray: close button {(_settingsService.Settings.CloseToTray ? "hides to the tray" : "exits")}; start {(_settingsService.Settings.StartMinimized ? "hidden in the tray" : "with the window shown")} (saved)."
+                : _settingsService.LastError!;
+        }
+
+        private void StartWithWindows_Click(object sender, RoutedEventArgs e)
+        {
+            bool requested = StartWithWindowsCheck.IsChecked == true;
+            bool ok = Startup.SetEnabled(requested, out string message);
+            _viewModel.StatusText = ok ? message : message.StartsWith("Could not") || message.StartsWith("Cannot") ? message : "Could not change start with Windows; the actual state is shown.";
+            RefreshStartupControls();
+        }
+
+        /// <summary>Shows the registry's actual state: the check box is on only when this copy is registered.</summary>
+        private void RefreshStartupControls()
+        {
+            StartWithWindowsCheck.IsChecked = Startup.State == StartupState.Registered;
+            StartupStatusText.Text = Startup.Describe();
+        }
 
         private void SetAllWindowsOpacity(int opacity)
         {
@@ -753,18 +964,6 @@ namespace WindowSlu
             }
         }
 
-        private void LightTheme_Click(object sender, RoutedEventArgs e)
-        {
-            _currentTheme = Services.Theme.Light;
-            _themeService.ApplyTheme(_currentTheme);
-        }
-
-        private void DarkTheme_Click(object sender, RoutedEventArgs e)
-        {
-            _currentTheme = Services.Theme.Dark;
-            _themeService.ApplyTheme(_currentTheme);
-        }
-
         // --- Preset Event Handlers ---
         private void ApplyPreset_Click(object sender, RoutedEventArgs e)
         {
@@ -791,6 +990,7 @@ namespace WindowSlu
                     _hotkeyService?.UnregisterPresetHotkey(preset.Id);
                     PresetComboBox.SelectedItem = null;
                     _viewModel.StatusText = $"Deleted preset '{preset.Name}'. Undo is available below.";
+                    _viewModel.OfferUndo(() => UndoPresetDelete(preset)); // this preset, not whatever was deleted last
                 }
                 else { PresetComboBox.SelectedItem = preset; _viewModel.StatusText = _viewModel.PresetService.LastError ?? "Delete failed."; }
                 _viewModel.OperationDetails = string.Empty;
@@ -840,17 +1040,27 @@ namespace WindowSlu
             textBox.Text = preset.HotKey ?? string.Empty;
         }
 
-        private void UndoPresetDelete_Click(object sender, RoutedEventArgs e)
+        private void UndoPresetDelete_Click(object sender, RoutedEventArgs e) => UndoPresetDelete(null);
+
+        /// <param name="target">The preset a history entry deleted; null for the Presets tab's Undo (latest deletion).</param>
+        private void UndoPresetDelete(WindowPreset? target)
         {
-            if (!_viewModel.PresetService.UndoDelete(out var preset))
+            if (target != null && !_viewModel.PresetService.IsDeleted(target))
+            { _viewModel.StatusText = $"Preset '{target.Name}' was already restored."; return; }
+            if (!_viewModel.PresetService.UndoDelete(target, out var preset))
             { _viewModel.StatusText = _viewModel.PresetService.LastError ?? "Nothing to undo."; return; }
             PresetComboBox.SelectedItem = preset;
             bool registered = _hotkeyService == null || string.IsNullOrWhiteSpace(preset!.HotKey) || _hotkeyService.RegisterPresetHotkey(preset.Id, preset.HotKey);
             _viewModel.StatusText = $"Restored preset '{preset!.Name}' and saved." + (registered ? "" : " Hotkey conflict: " + string.Join("; ", _hotkeyService!.LastRegistrationErrors));
         }
-        private void UndoLayoutDelete_Click(object sender, RoutedEventArgs e)
+        private void UndoLayoutDelete_Click(object sender, RoutedEventArgs e) => UndoLayoutDelete(null);
+
+        /// <param name="target">The layout a history entry deleted; null for the Layouts tab's Undo (latest deletion).</param>
+        private void UndoLayoutDelete(WindowLayout? target)
         {
-            if (!_viewModel.LayoutService.UndoDelete(out var layout))
+            if (target != null && !_viewModel.LayoutService.IsDeleted(target))
+            { _viewModel.StatusText = $"Layout '{target.Name}' was already restored."; return; }
+            if (!_viewModel.LayoutService.UndoDelete(target, out var layout))
             { _viewModel.StatusText = _viewModel.LayoutService.LastError ?? "Nothing to undo."; return; }
             LayoutComboBox.SelectedItem = layout;
             _viewModel.StatusText = $"Restored layout '{layout!.Name}' and saved.";
@@ -911,6 +1121,7 @@ namespace WindowSlu
                 {
                     LayoutComboBox.SelectedItem = null;
                     _viewModel.StatusText = $"Deleted layout '{layout.Name}'. Undo is available below.";
+                    _viewModel.OfferUndo(() => UndoLayoutDelete(layout)); // this layout, not whatever was deleted last
                 }
                 else { LayoutComboBox.SelectedItem = layout; _viewModel.StatusText = _viewModel.LayoutService.LastError ?? "Delete failed."; }
                 _viewModel.OperationDetails = string.Empty;
@@ -1016,6 +1227,10 @@ namespace WindowSlu
                 };
                 stackPanel.Children.Add(instructionText);
 
+                var originalKey = setting.Key;
+                var originalModifiers = setting.Modifiers;
+                var originalKeys = setting.Keys;
+                bool accepted = false;
                 var keyTextBox = new TextBox
                 {
                     IsReadOnly = true,
@@ -1071,6 +1286,7 @@ namespace WindowSlu
 
                 okButton.Click += (s, args) =>
                 {
+                    accepted = true;
                     dialog.Close();
                 };
 
@@ -1082,6 +1298,16 @@ namespace WindowSlu
                 dialog.ShowDialog();
 
                 keyTextBox.KeyDown -= keyDownHandler;
+                if (!accepted)
+                {
+                    // Cancel or closing the dialog keeps the previous assignment.
+                    setting.Key = originalKey; setting.Modifiers = originalModifiers; setting.Keys = originalKeys;
+                }
+                else if (setting.Key != originalKey || setting.Modifiers != originalModifiers)
+                {
+                    setting.SetRegistration(HotkeyRegistrationState.Pending, $"Changed to {setting.Keys}. Save Hotkeys to register it.");
+                }
+                setting.NotifyKeysChanged();
             }
         }
 
@@ -1106,13 +1332,21 @@ namespace WindowSlu
             else
             {
                 _hotkeyService?.Dispose(); _hotkeyService = null;
+                HotkeyService.MarkGloballyOff(_settingsService.Settings.HotkeySettings);
                 _viewModel.StatusText = "Hotkeys disabled and saved";
             }
         }
 
+        private void HotkeyEnabled_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is CheckBox { DataContext: HotkeySetting setting })
+                setting.SetRegistration(HotkeyRegistrationState.Pending, setting.IsEnabled
+                    ? "Turned on. Save Hotkeys to register it." : "Turned off. Save Hotkeys to release it.");
+        }
+
         private void ResetHotkeys_Click(object sender, RoutedEventArgs e)
         {
-            _settingsService.Settings.HotkeySettings = new ApplicationSettings().HotkeySettings;
+            _settingsService.Settings.HotkeySettings = ApplicationSettings.CreateDefaultHotkeys();
             HotkeySettingsList.ItemsSource = _settingsService.Settings.HotkeySettings;
             SaveHotkeys_Click(sender, e);
         }

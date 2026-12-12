@@ -13,9 +13,9 @@ namespace WindowSlu.Converters
         {
             if (value is bool boolValue)
             {
-                return boolValue ? "有効" : "無効";
+                return boolValue ? "Enabled" : "Disabled";
             }
-            return "無効";
+            return "Disabled";
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

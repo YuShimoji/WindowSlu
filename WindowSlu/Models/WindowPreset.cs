@@ -113,7 +113,7 @@ namespace WindowSlu.Models
         /// <summary>
         /// ショートカットキーの表示用文字列
         /// </summary>
-        public string HotKeyDisplay => string.IsNullOrWhiteSpace(HotKey) ? "(なし)" : HotKey;
+        public string HotKeyDisplay => string.IsNullOrWhiteSpace(HotKey) ? "(none)" : HotKey;
 
         /// <summary>
         /// ウィンドウ幅（nullの場合は変更しない）

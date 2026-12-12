@@ -35,4 +35,4 @@
 
 実行ファイルは[通常のWindowSlu.exe](<C:/Users/thank/Storage/App Projects/WindowSlu/WindowSlu/bin/Release/net10.0-windows/win-x64/publish/WindowSlu.exe>)。通常のデスクトップ入口は[WindowSluショートカット](<C:/Users/thank/OneDrive/デスクトップ/WindowSlu.lnk>)。旧版と設定は反映記録に記載したバックアップ先へ保存した。
 
-未確認: Desktop上でのアイコンの見え方、通常プロファイルのグローバルホットキー動作（起動ログにWin32 1409の登録競合あり）、本人の使い心地。今回の通常画面確認ではホットキー成功を主張しない。
+未確認: Desktop上でのアイコンの見え方、通常プロファイルのグローバルホットキー動作、本人の使い心地。今回の通常画面確認ではホットキー成功を主張しない。起動ログのWin32 1409は、2026-12-13以前のテスト実行が同じログへ書いた疑似競合の可能性がある（HANDOVER 2026-12-13節）。通常起動後はSettingsのHotkeys各行の状態で判定する。

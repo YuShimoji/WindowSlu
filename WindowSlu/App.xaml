@@ -139,7 +139,7 @@
                                 <Setter Property="Foreground" Value="White"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ListItemSelectedColor}"/>
+                                <Setter Property="Background" Value="{DynamicResource SelectedItemBackground}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -310,6 +310,11 @@
         <!-- CheckBoxのスタイル -->
         <Style TargetType="CheckBox">
             <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+        </Style>
+        <Style TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="MinHeight" Value="28"/>
         </Style>
         </ResourceDictionary>
     </Application.Resources>

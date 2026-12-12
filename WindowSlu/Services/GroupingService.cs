@@ -121,7 +121,7 @@ namespace WindowSlu.Services
 
         public WindowGroup CreateManualGroup(string name, IEnumerable<WindowInfo>? windows = null)
         {
-            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("グループ名を入力してください。", nameof(name));
+            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Enter a group name.", nameof(name));
             var group = new WindowGroup { Name = name.Trim(), Type = GroupType.Manual };
             _manualGroups[group.Id] = group;
             _manualMembers[group.Id] = new List<ManualMemberSlot>();

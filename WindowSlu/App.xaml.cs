@@ -1,140 +1,97 @@
 using System;
-using System.Collections.Generic;
-using System.Configuration;
-using System.Data;
-using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
 using Microsoft.Win32;
+using WindowSlu.Services;
 
 namespace WindowSlu
 {
-    public enum Theme { Light, Dark }
-
     /// <summary>
     /// Interaction logic for App.xaml
     /// </summary>
     public partial class App : System.Windows.Application
     {
+        private readonly bool _showMainWindowOnStartup;
+
         static App()
         {
             // SelectionTextBrush requires selection behind text, rather than an opaque adorner over it.
             AppContext.SetSwitch("Switch.System.Windows.Controls.Text.UseAdornerForTextboxSelectionRendering", false);
         }
 
-        public void ChangeTheme(Theme theme)
-        {
-            // Get the current merged dictionaries
-            var dictionaries = Resources.MergedDictionaries;
-            
-            // Clear all theme-related dictionaries to avoid conflicts
-            var oldThemes = dictionaries.Where(d =>
-                d.Source != null && (d.Source.OriginalString.Contains("LightTheme.xaml") || d.Source.OriginalString.Contains("DarkTheme.xaml"))
-            ).ToList();
-            
-            foreach (var oldTheme in oldThemes)
-            {
-                dictionaries.Remove(oldTheme);
-            }
+        public App() : this(true) { }
 
-            // Add the new theme dictionary
-            var themeName = theme == Theme.Light ? "LightTheme" : "DarkTheme";
-            var newThemeDict = new ResourceDictionary
-            {
-                Source = new Uri($"/WindowSlu;component/Themes/{themeName}.xaml", UriKind.Relative)
-            };
-            dictionaries.Add(newThemeDict);
-        }
-
-        public App()
+        /// <param name="showMainWindowOnStartup">
+        /// False for an isolated host (tests): WPF raises Startup as soon as the dispatcher runs,
+        /// and the normal main window would load the user's profile and install system hooks.
+        /// </param>
+        public App(bool showMainWindowOnStartup)
         {
-            // アプリケーションの例外ハンドラを追加
-            this.DispatcherUnhandledException += App_DispatcherUnhandledException;
+            _showMainWindowOnStartup = showMainWindowOnStartup;
+            DispatcherUnhandledException += App_DispatcherUnhandledException;
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
 
-            // システムのテーマ変更イベントを購読
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
-
-            // アプリケーション終了時にイベントハンドラを解除
-            this.Exit += (s, e) => { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; };
+            Exit += (s, e) => SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         }
+
+        /// <summary>The only theme owner: title bar, Settings and Windows changes all go through it.</summary>
+        public ThemeService Themes { get; } = new ThemeService();
 
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-
-            // Apply the theme at startup
-            ApplySystemTheme();
-
-            // Create and show the main window
+            if (!_showMainWindowOnStartup) return;
+            // MainWindow applies the saved theme mode before it is shown.
             var mainWindow = new MainWindow();
             mainWindow.Show();
         }
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
-            if (e.Category == UserPreferenceCategory.General)
-            {
-                // UIスレッドでテーマを適用
-                Dispatcher.Invoke(ApplySystemTheme);
-            }
+            if (e.Category != UserPreferenceCategory.General) return;
+            // SystemEvents calls back on its own thread; only the System mode follows Windows.
+            Dispatcher.BeginInvoke(new Action(() => Themes.OnSystemPreferenceChanged()));
         }
 
-        private void ApplySystemTheme()
+        /// <summary>Short user-facing text; the stack trace goes to the log only.</summary>
+        public static string BuildErrorSummary(Exception? exception, object? rawError, bool critical, string logFilePath)
         {
-            try
-            {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
-                {
-                    if (key?.GetValue("AppsUseLightTheme") is int appsUseLightTheme && appsUseLightTheme == 0)
-                    {
-                        ChangeTheme(Theme.Dark);
-                    }
-                    else
-                    {
-                        ChangeTheme(Theme.Light);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // Fallback to a default theme
-                ChangeTheme(Theme.Dark);
-                Console.WriteLine($"Error applying system theme: {ex.Message}");
-            }
+            string what = exception == null
+                ? (rawError?.ToString() ?? "Unknown error")
+                : $"{exception.GetType().Name}: {FirstLine(exception.Message)}";
+            string outcome = critical
+                ? "WindowSlu hit a critical error and may close."
+                : "WindowSlu hit an unexpected error. The current operation was cancelled; you can keep using the app.";
+            return $"{outcome}{Environment.NewLine}{Environment.NewLine}{what}{Environment.NewLine}{Environment.NewLine}"
+                + $"Details (including the stack trace) were written to the log:{Environment.NewLine}{logFilePath}";
+        }
+
+        /// <summary>Logs the full exception and returns the summary shown to the user.</summary>
+        public static string ReportUnhandledError(Exception? exception, object? rawError, bool critical)
+        {
+            string kind = critical ? "Critical unhandled exception" : "Unhandled UI exception";
+            LoggingService.LogError($"{kind}: {exception?.ToString() ?? rawError?.ToString() ?? "Unknown error"}");
+            return BuildErrorSummary(exception, rawError, critical, LoggingService.LogFilePath);
+        }
+
+        private static string FirstLine(string message)
+        {
+            var line = (message ?? string.Empty).Split('\n')[0].Trim();
+            return line.Length <= 300 ? line : line[..300] + "…";
         }
 
         private void App_DispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
         {
-            // Show a message box with the exception details
-            var errorMessage = $"An unexpected error occurred: {e.Exception.Message}\n\n{e.Exception.StackTrace}";
-            MessageBox.Show(errorMessage, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            
-            // Log the exception (optional)
-            Console.WriteLine($"DispatcherUnhandledException: {e.Exception.Message}");
-            Console.WriteLine($"StackTrace: {e.Exception.StackTrace}");
-
-            // Mark the exception as handled to prevent the application from crashing
+            string summary = ReportUnhandledError(e.Exception, null, critical: false);
+            MessageBox.Show(summary, "WindowSlu error", MessageBoxButton.OK, MessageBoxImage.Error);
+            // Keep the app alive; the details are in the log.
             e.Handled = true;
         }
 
         private void CurrentDomain_UnhandledException(object sender, UnhandledExceptionEventArgs e)
         {
-            // Show a message box with the exception details
-            var ex = e.ExceptionObject as Exception;
-            var errorMessage = $"A critical unhandled error occurred: {(ex != null ? ex.Message : e.ExceptionObject.ToString())}\n\n{(ex != null ? ex.StackTrace : string.Empty)}";
-            MessageBox.Show(errorMessage, "Critical Error", MessageBoxButton.OK, MessageBoxImage.Error);
-
-            // Log the exception (optional)
-            if (ex != null)
-            {
-                Console.WriteLine($"UnhandledException: {ex.Message}");
-                Console.WriteLine($"StackTrace: {ex.StackTrace}");
-            }
-            else
-            {
-                Console.WriteLine($"UnhandledException: {e.ExceptionObject}");
-            }
+            string summary = ReportUnhandledError(e.ExceptionObject as Exception, e.ExceptionObject, critical: true);
+            MessageBox.Show(summary, "WindowSlu critical error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 }

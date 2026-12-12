@@ -29,6 +29,33 @@ public class DeletionUndoTests
     }
 
     [Fact]
+    public void UndoOfAnOlderDeletionRestoresThatItemAndKeepsTheOthersUndoable()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "WindowSlu.UndoTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var presets = new PresetService(new WindowService(), new GroupingService(), Path.Combine(directory, "presets.json"));
+            var a = presets.CreatePreset("A"); var b = presets.CreatePreset("B");
+            Assert.True(presets.DeletePreset(a.Id)); Assert.True(presets.DeletePreset(b.Id));
+            Assert.True(presets.UndoDelete(a, out var restored)); Assert.Same(a, restored);
+            Assert.False(presets.IsDeleted(a)); Assert.True(presets.IsDeleted(b));
+            Assert.False(presets.UndoDelete(a, out _)); // already restored: nothing else is restored instead
+            Assert.Equal(new[] { a }, presets.Presets);
+            Assert.Contains("B", presets.UndoDescription);
+            Assert.True(presets.UndoDelete(out restored)); Assert.Same(b, restored);
+            Assert.False(presets.CanUndoDeletion);
+
+            var layouts = new LayoutService(new WindowService(), Path.Combine(directory, "layouts.json"));
+            var x = layouts.CreateLayout("X"); var y = layouts.CreateLayout("Y");
+            Assert.True(layouts.DeleteLayout(x.Id)); Assert.True(layouts.DeleteLayout(y.Id));
+            Assert.True(layouts.UndoDelete(x, out var restoredLayout)); Assert.Same(x, restoredLayout);
+            Assert.True(layouts.IsDeleted(y)); Assert.False(layouts.UndoDelete(x, out _));
+            Assert.Equal(new[] { x.Id }, new LayoutService(new WindowService(), Path.Combine(directory, "layouts.json")).Layouts.Select(l => l.Id));
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public void SaveFailureRollsBackDeletionAndFailedUndoRemainsRetryable()
     {
         string directory = Path.Combine(Path.GetTempPath(), "WindowSlu.UndoTests", Guid.NewGuid().ToString("N"));

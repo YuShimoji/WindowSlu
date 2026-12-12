@@ -18,6 +18,9 @@
     <SolidColorBrush x:Key="AccentColor" Color="#4FC3F7"/>
     <SolidColorBrush x:Key="MutedForegroundColor" Color="#9CA3AF"/>
     <SolidColorBrush x:Key="ListItemHoverColor" Color="#333337"/>
+    <!-- Selected operation target in the window list and group tree -->
+    <SolidColorBrush x:Key="SelectedItemBackground" Color="#1F3A57"/>
+    <SolidColorBrush x:Key="SelectedItemAccent" Color="#4FC3F7"/>
 
     <!-- ScrollBar Colors -->
     <SolidColorBrush x:Key="ScrollBarBackgroundColor" Color="#252526"/>
@@ -31,4 +34,5 @@
     <SolidColorBrush x:Key="InputSelectionBackground" Color="#145A78"/>
     <SolidColorBrush x:Key="InputSelectionForeground" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ErrorForeground" Color="#FF9C9C"/>
+    <SolidColorBrush x:Key="SuccessForeground" Color="#8BDB8B"/>
 </ResourceDictionary>

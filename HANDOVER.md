@@ -1,5 +1,34 @@
 # WindowSlu 開発申し送り
 
+## 2026-12-13 Phase 1：信頼性・UX基礎修正（実装・ローカル検証完了）
+
+本人依頼: [開発計画](docs/DEVELOPMENT_PLAN.md) Phase 1 の5項目（ツリー選択の可視化、テーマ1本化、ホットキー状態表示と既定変更、グループサイズの実値化、英語統一と例外ダイアログ）。作業ブランチ `worktree/brave-goldberg-vm18eo` に commit/push する。master への push、PR、タグは作らない。
+
+| 対象 | 状態 | 確認方法 |
+|---|---|---|
+| ツリーの選択（A） | 選択行とグループ見出しに `SelectedItemBackground` と左の `SelectedItemAccent` を付けた。上段一覧とタブ見出しも同じ配色にした | UIテストで Dark/Light の背景・境界色、本文と補助文字のコントラスト4.5以上を検証。描画画像で目視 |
+| テーマ（D） | `ThemeService` に1本化（`App.ChangeTheme` は削除）。保存値は System/Light/Dark、旧値 "Dark"/"Light" はそのまま読む。OSの変更に追従するのは System のときだけ。新規プロファイルの既定は System。Settings はラジオボタン、タイトルバーは Light/Dark を明示的に切り替え、変更時に保存する | 単体テスト（解釈・追従・切替・読取失敗）とUIテスト（旧"Light"読込→System→OS変更→トグル→保存値） |
+| ホットキー（E） | Settings の各行に Registered / Conflict / Failed / Invalid / Disabled / Off / Not applied と理由を表示。既定を Ctrl+Alt+Shift+Up/Down/T/C/A に変更。保存済みの割当ては読み込みで書き換えない。Edit の Cancel で元の割当てに戻すよう修正 | フェイクで 1409・その他エラー・重複・無効・無効化を検証。旧既定の保存ファイルがバイト単位で不変 |
+| グループサイズ（C） | 幅×高さ欄は先頭ウィンドウの実サイズから始まり、入力するまで追従。Apply 後は実結果を再表示。`Actual size` の要約を追加 | 専用HWNDで、実サイズ表示→820×610を適用→対象2件のみ変更、不正入力では不変 |
+| 英語統一・例外（I, J） | Presets/Layouts のツールチップ、About、変換文言を英語にした。例外ダイアログは要約とログの場所だけを出し、スタックトレースはログへ書く | 全タブの表示文字とツールチップに日本語が無いことを検証。ログへの書込みを隔離先で確認 |
+
+- テスト: `dotnet test WindowSlu.Tests/WindowSlu.Tests.csproj -c Release` で **67件成功**（既存52件と新規15件）。選択色を Transparent に戻す変異と、日本語ツールチップを戻す変異で、それぞれ失敗することを確認した。結果は `D:\AI-Runs\WindowSlu\phase1-20261213\tests-final.trx`（同じ場所の `tests.trx` は、変異ビルドが残っていた途中の実行）。
+- 描画: `D:\AI-Runs\WindowSlu\phase1-20261213\screens\` に 525×700・800×700 × Dark/Light の Windows（ウィンドウ選択／グループ選択）、Settings（上部／Hotkeys）、Presets、Layouts、About を出力した。再生成は環境変数 `WINDOWSLU_RELIABILITY_RENDER_DIR` を設定してテストを実行する。
+
+### 見つけて直した既存の問題
+
+- **テストが通常プロファイルに書いていた**: WPF は `new App()` の時点で Startup を予約するため、UIテストで `App.OnStartup` が走り、通常の `%APPDATA%\WindowSlu` を使う本物の MainWindow（システムフック有効）が作られていた。ログも通常のログに書かれていた。`App(showMainWindowOnStartup: false)` と `LoggingService.Configure`（テストでは一時フォルダ）で隔離した。この端末では修正後のテスト実行で `%APPDATA%\WindowSlu` が作られないことを確認した。
+- **Win32 1409 の記録はテスト由来の可能性**: 修正前のテストを空のプロファイルで実行すると、通常ログに `Failed to register hotkey Alt, Control+Up. Win32Error: 1409.` が書かれた（フェイクの出力）。11/04 に通常起動ログで見た 1409 も、同じ混入の可能性がある。
+- Light で選択中のタブ見出しの文字が見えなかった（背景と文字が同じ `#0078D7`）。
+- 未解決のまま残したもの: `CardBackgroundColor` はどのテーマにも定義が無く、透明として描画される（範囲外）。
+
+### 通常起動のホットキー確認
+
+この端末（`C:\Users\user`）には通常の導入物（publish 先、Start/Desktop のショートカット、`%APPDATA%\WindowSlu`）が無い。通常起動すると通常プロファイルを新しく作ることになるため、通常起動はしていない。代わりに RegisterHotKey を直接呼んで確かめたところ、旧既定（Ctrl+Alt+Up/Down/T/C）も新既定（Ctrl+Alt+Shift+Up/Down/T/C/A）もすべて登録できた（NVIDIA 構成、Intel のホットキー常駐は無し）。既存のプロファイルは旧既定を保存しているので、既定値を変えただけでは元の端末の割当ては変わらない。競合があれば Settings の該当行が Conflict になるので、Reset to Defaults か Edit で変更する。
+
+- 環境: この端末には .NET SDK が無かったため、.NET 10 SDK（10.0.405）を `C:\Users\user\.dotnet` に入れた（PATH は変えていない）。
+- 未確認: 元の端末での通常起動のホットキー登録結果と、1409 が実際の競合かテスト由来か。作業ブランチの CI（ci.yml は PR と master の push だけで動く）。DPI が混在する環境。本人の使い心地。
+
 ## 2026-11-04 追加依頼：スクショ・通常入口・入力色とスライダー
 
 本人の追加原文はRecordinator依頼 `4525dff7-b75a-4fd0-b411-001099f9adde`（本文版 `01M6HDB2MKW9Y6H61799S7YYRZ`）と[担当Prompt](<C:/Users/thank/Storage/App Projects/WindowSlu/artifacts/ui-followup-20261104/worker-prompt.txt>)へ保持した。前回の完了を取り消さず、追加分を別Taskとして追跡する。

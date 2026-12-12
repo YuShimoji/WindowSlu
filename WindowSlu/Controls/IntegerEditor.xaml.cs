@@ -32,6 +32,9 @@ public partial class IntegerEditor : UserControl
     {
         InitializeComponent();
         Loaded += (_, _) => Refresh(true);
+        // An inspector reuses one editor for whichever item is selected: a value typed for the previous
+        // item must never be applied to the next one, so switching items discards it.
+        DataContextChanged += (_, _) => { _dirty = false; ErrorCaption.Visibility = Visibility.Collapsed; Refresh(false); };
     }
 
     private static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e) => ((IntegerEditor)d).Refresh(false);

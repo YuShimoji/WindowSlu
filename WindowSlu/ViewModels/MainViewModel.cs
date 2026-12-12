@@ -9,6 +9,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System;
 using System.Windows;
+using System.Windows.Data;
 
 namespace WindowSlu.ViewModels
 {
@@ -25,11 +26,13 @@ namespace WindowSlu.ViewModels
         private readonly MainWindow _mainWindow;
         private readonly DispatcherTimer _updateTimer;
 
-        public string OperationDetails { get => _operationDetails; set { _operationDetails = value; OnPropertyChanged(); } }
+        /// <summary>Per-window details of the latest result. Setting <see cref="StatusText"/> clears it, so set it afterwards.</summary>
+        public string OperationDetails { get => _operationDetails; set { _operationDetails = value ?? string.Empty; OnPropertyChanged(); ScheduleReport(); } }
         private string _operationDetails = string.Empty;
         private bool _refreshing;
 
         private string _statusText = "Ready";
+        /// <summary>The latest result. Every assignment (even of the same text) is one report for the toast and history.</summary>
         public string StatusText
         {
             get => _statusText;
@@ -40,6 +43,57 @@ namespace WindowSlu.ViewModels
                     _statusText = value;
                     OnPropertyChanged();
                 }
+                if (_operationDetails.Length > 0) { _operationDetails = string.Empty; OnPropertyChanged(nameof(OperationDetails)); }
+                ScheduleReport();
+            }
+        }
+
+        public OperationHistory History { get; } = new OperationHistory();
+        private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+        private readonly DispatcherTimer _toastTimer;
+        private bool _reportScheduled, _suppressReport;
+        private Action? _pendingUndo;
+
+        /// <summary>Offers an undo action on the toast and history entry of the result reported in this turn.</summary>
+        public void OfferUndo(Action undo) { _pendingUndo = undo; ScheduleReport(); }
+
+        // A handler usually sets StatusText and then OperationDetails: report once, after the handler finished.
+        private void ScheduleReport()
+        {
+            if (_suppressReport || _reportScheduled) return;
+            _reportScheduled = true;
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CommitReport));
+        }
+
+        /// <summary>Records the pending result now (normally done by the dispatcher right after the handler).</summary>
+        public void CommitReport()
+        {
+            _reportScheduled = false;
+            var undo = _pendingUndo; _pendingUndo = null;
+            if (StatusText == "Ready" && undo == null) return;
+            History.Report(StatusText, OperationDetails, undo);
+        }
+
+        private void SetHint(string text) { _suppressReport = true; try { StatusText = text; OperationDetails = string.Empty; } finally { _suppressReport = false; } }
+
+        private void HistoryChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(OperationHistory.Toast)) return;
+            _toastTimer.Stop();
+            if (History.Toast != null) { _toastTimer.Interval = OperationHistory.ToastDuration(History.Toast); _toastTimer.Start(); }
+        }
+
+        /// <summary>Which inspector panel is shown: "Window", "Group" or "None" (the empty-state guide).</summary>
+        public string InspectorMode => SelectedWindow != null ? "Window" : SelectedGroup != null ? "Group" : "None";
+        public string InspectorTitle => SelectedWindow != null ? $"Window: {SelectedWindow.Title}"
+            : SelectedGroup != null ? $"Group: {SelectedGroup.Name} ({SelectedGroup.Windows.Count})" : "Inspector";
+        public bool IsSearching => !string.IsNullOrWhiteSpace(WindowFilterText);
+        public string SearchResultSummary
+        {
+            get
+            {
+                int count = _filteredWindows.Count;
+                return count == 0 ? "No matching windows." : $"{count} match{(count == 1 ? "" : "es")} · Enter selects in the tree · ↓ moves to results";
             }
         }
 
@@ -53,6 +107,7 @@ namespace WindowSlu.ViewModels
                 {
                     _selectedGroup = value;
                     OnPropertyChanged();
+                    NotifyInspectorChanged();
                     NotifySplitTargetChanged();
                 }
             }
@@ -68,6 +123,7 @@ namespace WindowSlu.ViewModels
                 {
                     _selectedWindow = value;
                     OnPropertyChanged();
+                    NotifyInspectorChanged();
                     NotifySplitTargetChanged();
                 }
             }
@@ -91,26 +147,25 @@ namespace WindowSlu.ViewModels
                 {
                     _windowFilterText = value;
                     OnPropertyChanged();
-                    OnPropertyChanged(nameof(FilteredWindows));
+                    _filteredWindows.Refresh();
+                    OnPropertyChanged(nameof(IsSearching));
+                    OnPropertyChanged(nameof(SearchResultSummary));
                 }
             }
         }
 
         /// <summary>
-        /// フィルタ適用後のウィンドウリスト
+        /// Search results over <see cref="Windows"/>. One stable view (not a new sequence per refresh), so the
+        /// selected result and the inspector target survive the periodic window refresh.
         /// </summary>
-        public IEnumerable<WindowInfo> FilteredWindows
-        {
-            get
-            {
-                if (string.IsNullOrWhiteSpace(WindowFilterText))
-                    return Windows;
+        public ICollectionView FilteredWindows => _filteredWindows;
+        private readonly ListCollectionView _filteredWindows;
 
-                var filter = WindowFilterText.ToLowerInvariant();
-                return Windows.Where(w =>
-                    (w.Title?.ToLowerInvariant().Contains(filter) ?? false) ||
-                    (w.ProcessName?.ToLowerInvariant().Contains(filter) ?? false));
-            }
+        public bool MatchesFilter(WindowInfo window)
+        {
+            if (string.IsNullOrWhiteSpace(WindowFilterText)) return true;
+            return (window.Title?.Contains(WindowFilterText.Trim(), StringComparison.OrdinalIgnoreCase) ?? false)
+                || (window.ProcessName?.Contains(WindowFilterText.Trim(), StringComparison.OrdinalIgnoreCase) ?? false);
         }
 
         /// <summary>
@@ -130,6 +185,12 @@ namespace WindowSlu.ViewModels
         public string SplitTargetDescription => CanSplitSelectedGroup
             ? $"Arrange {GetSplitTargets().Count} windows on the first window's monitor."
             : "Select a group with at least two windows, or a window belonging to that group.";
+
+        private void NotifyInspectorChanged()
+        {
+            OnPropertyChanged(nameof(InspectorMode));
+            OnPropertyChanged(nameof(InspectorTitle));
+        }
 
         public void NotifySplitTargetChanged()
         {
@@ -162,8 +223,8 @@ namespace WindowSlu.ViewModels
                 _selectedPreset = value;
                 if (value != null) value.PropertyChanged += PresetChanged;
                 OnPropertyChanged(); NotifyOperationTargetsChanged();
-                StatusText = value == null ? "Select a preset to apply." : "Preset selected. Check targets before Apply.";
-                OperationDetails = string.Empty;
+                // A selection hint, not an operation result: no toast or history entry.
+                SetHint(value == null ? "Select a preset to apply." : "Preset selected. Check targets before Apply.");
             }
         }
         private void PresetChanged(object? sender, PropertyChangedEventArgs e) => NotifyOperationTargetsChanged();
@@ -216,6 +277,10 @@ namespace WindowSlu.ViewModels
                 Interval = TimeSpan.FromSeconds(2)
             };
             _updateTimer.Tick += async (s, e) => await RefreshWindowList();
+            _filteredWindows = new ListCollectionView(Windows) { Filter = item => item is WindowInfo window && MatchesFilter(window) };
+            _toastTimer = new DispatcherTimer();
+            _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); History.DismissToast(); };
+            History.PropertyChanged += HistoryChanged;
         }
 
         public void Start()
@@ -294,7 +359,9 @@ namespace WindowSlu.ViewModels
                         // グループ化を更新
                         GroupingService.UpdateGroups(Windows);
                         OnPropertyChanged(nameof(WindowGroups));
-                        OnPropertyChanged(nameof(FilteredWindows));
+                        if (IsSearching) _filteredWindows.Refresh(); // titles may have changed
+                        OnPropertyChanged(nameof(SearchResultSummary));
+                        NotifyInspectorChanged();
                         NotifySplitTargetChanged();
                     }
                     finally { IsReadingWindowState = false; }

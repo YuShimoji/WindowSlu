@@ -111,25 +111,28 @@ internal static class ReliabilityUiScenarios
                 Assert.True(Contrast((SolidColorBrush)tabHeader.Foreground, (SolidColorBrush)tabBorder.Background) >= 4.5, $"{theme} selected tab header contrast");
 
                 var list = (ListView)window.FindName("AllWindowsListView");
+                vm.WindowFilterText = "fixture"; Pump(window); // results are shown only while searching
                 list.SelectedItem = outside; Pump(window);
                 var listItem = (ListViewItem)list.ItemContainerGenerator.ContainerFromItem(outside)!;
                 Assert.Equal(selected.Color, ((SolidColorBrush)listItem.Background).Color);
-                list.SelectedItem = null;
+                list.SelectedItem = null; vm.WindowFilterText = string.Empty;
             }
 
-            // 3) Group size inputs show the first window's actual size and apply typed values only to the group.
-            app.UseTheme(Theme.Dark); firstItem.IsSelected = true; Pump(window);
-            var widthBox = Visuals<TextBox>(groupItem).First(x => x.Name == "GroupWidthTextBox");
-            var heightBox = Visuals<TextBox>(groupItem).First(x => x.Name == "GroupHeightTextBox");
+            // 3) Group size inputs (in the inspector while the group is selected) show the first window's actual size
+            //    and apply typed values only to the group.
+            app.UseTheme(Theme.Dark); groupItem.IsSelected = true; Pump(window);
+            var widthBox = (TextBox)window.FindName("GroupWidthTextBox");
+            var heightBox = (TextBox)window.FindName("GroupHeightTextBox");
+            var applySize = (Button)window.FindName("GroupSizeApplyButton");
+            Assert.True(widthBox.IsVisible); Assert.Same(group, applySize.Tag);
             var lead = group.Windows[0];
             Assert.Equal(lead.Width.ToString(), widthBox.Text);
             Assert.Equal(lead.Height.ToString(), heightBox.Text);
             Assert.NotEqual("800", widthBox.Text);
-            Assert.StartsWith("Actual size: mixed", Visuals<TextBlock>(groupItem).First(x => x.Name == "GroupSizeSummaryText").Text);
+            Assert.StartsWith("Actual size: mixed", ((TextBlock)window.FindName("GroupSizeSummaryText")).Text);
             var outsideBefore = native.GetWindowPosition(c.Handle);
             widthBox.Text = "820"; heightBox.Text = "610";
-            Visuals<Button>(groupItem).First(x => Equals(x.Content, "Apply") && ReferenceEquals(x.Tag, group))
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window);
+            applySize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window);
             foreach (var handle in new[] { a.Handle, b.Handle })
             {
                 var actual = native.GetWindowPosition(handle);
@@ -140,13 +143,11 @@ internal static class ReliabilityUiScenarios
             Assert.Equal("Actual size: 820 × 610 px", group.SizeSummary);
             Assert.Contains("2 succeeded", vm.StatusText);
             widthBox.Text = "abc";
-            Visuals<Button>(groupItem).First(x => Equals(x.Content, "Apply") && ReferenceEquals(x.Tag, group))
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            applySize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(820, native.GetWindowPosition(a.Handle).Width);
             Assert.Contains("no windows were changed", vm.StatusText);
             group.SyncSizeInputs(force: true);
-            Visuals<Button>(groupItem).First(x => Equals(x.Content, "Apply") && ReferenceEquals(x.Tag, group))
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // re-applying the shown actual size succeeds
+            applySize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); // re-applying the shown actual size succeeds
             Assert.Contains("Group resize: 2 succeeded", vm.StatusText);
 
             // 4) Settings shows each hotkey's registration result; legacy assignments stay as saved.
@@ -253,7 +254,7 @@ internal static class ReliabilityUiScenarios
         content.UpdateLayout();
         int width = (int)Math.Ceiling(content.ActualWidth), height = (int)Math.Ceiling(content.ActualHeight);
         var drawing = new DrawingVisual();
-        using (var context = drawing.RenderOpen()) context.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, width, height));
+        using (var context = drawing.RenderOpen()) context.DrawRectangle(new VisualBrush(content) { ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, width, height) }, null, new Rect(0, 0, width, height));
         var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); bitmap.Render(drawing);
         using var file = File.Create(path); var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); encoder.Save(file);
     }

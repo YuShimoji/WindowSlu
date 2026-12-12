@@ -112,6 +112,10 @@ namespace WindowSlu.Models
         public string OpacitySummary => Windows.Count == 0 ? "Actual: no windows"
             : Windows.Select(w => w.Opacity).Distinct().Count() == 1 ? $"Actual: {Windows[0].Opacity}% ({Windows.Count} windows)"
             : $"Actual: mixed {Windows.Min(w => w.Opacity)}–{Windows.Max(w => w.Opacity)}% ({Windows.Count} windows)";
+        /// <summary>Compact actual opacity for the group header, e.g. "70%" or "25–100%".</summary>
+        public string OpacityBadge => Windows.Count == 0 ? "–"
+            : Windows.Select(w => w.Opacity).Distinct().Count() == 1 ? $"{Windows[0].Opacity}%"
+            : $"{Windows.Min(w => w.Opacity)}–{Windows.Max(w => w.Opacity)}%";
         // Size inputs start from the first window's actual size and follow it until the user types a value.
         private string _sizeWidthText = string.Empty;
         private string _sizeHeightText = string.Empty;
@@ -148,12 +152,13 @@ namespace WindowSlu.Models
                 _observed.Add(window);
             }
             OnPropertyChanged(nameof(OpacitySummary));
+            OnPropertyChanged(nameof(OpacityBadge));
             OnPropertyChanged(nameof(SizeSummary));
             SyncSizeInputs();
         }
         private void WindowChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(WindowInfo.Opacity)) { OnPropertyChanged(nameof(OpacitySummary)); return; }
+            if (e.PropertyName == nameof(WindowInfo.Opacity)) { OnPropertyChanged(nameof(OpacitySummary)); OnPropertyChanged(nameof(OpacityBadge)); return; }
             OnPropertyChanged(nameof(SizeSummary));
             SyncSizeInputs();
         }

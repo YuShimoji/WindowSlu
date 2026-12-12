@@ -85,10 +85,13 @@ internal static class UiImprovementScenarios
             Assert.True(controlsViewport.VerticalOffset > 0, "Search must scroll to a target below the initial viewport");
             var rowBounds = row.TransformToAncestor(tree).TransformBounds(new Rect(row.RenderSize));
             Assert.InRange(rowBounds.Top, -1, tree.ActualHeight);
-            var rowEditors = Visuals<IntegerEditor>(row).ToList();
+            // The row is one line; exact values are edited in the inspector, for the selected window only.
+            Assert.Empty(Visuals<IntegerEditor>(row));
+            var rowEditors = Visuals<IntegerEditor>((FrameworkElement)window.FindName("WindowInspectorPanel")).ToList();
+            Assert.All(rowEditors, editor => Assert.Same(first, editor.DataContext));
             Assert.True(rowEditors.Any(c => Equals(c.Tag, "Opacity")), string.Join("; ", rowEditors.Select(c => $"label={c.Label} tag={c.Tag}")));
             var opacity = (Slider)rowEditors.Single(c => Equals(c.Tag, "Opacity")).FindName("FineAdjustment");
-            var opacityEditor = Visuals<IntegerEditor>(row).Single(c => Equals(c.Tag, "Opacity"));
+            var opacityEditor = rowEditors.Single(c => Equals(c.Tag, "Opacity"));
             ((TextBox)opacityEditor.FindName("NumberBox")).Text = "58";
             ((Button)opacityEditor.FindName("SetButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window);
             Assert.InRange(service.GetTransparency(a.Handle), 57, 59); Assert.Equal(100, service.GetTransparency(b.Handle));

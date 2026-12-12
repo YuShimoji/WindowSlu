@@ -74,8 +74,11 @@ internal static class UiFollowupScenarios
         Common(opacity, 80); Assert.InRange(native.GetTransparency(first.Handle), 79, 81);
         Assert.Contains("mixed", group.OpacitySummary);
         int outsideOpacity = native.GetTransparency(outsider.Handle);
+        // Group settings are in the inspector while the group is the selection.
+        vm.SelectedWindow = null; vm.SelectedGroup = group; Pump(window);
         var groupEditor = Visuals<IntegerEditor>(window).Single(c => ReferenceEquals(c.DataContext, group));
         Common(groupEditor, 25);
+        vm.SelectedGroup = null; vm.SelectedWindow = first; Pump(window);
         Assert.All(new[] { first, second }, item => Assert.InRange(native.GetTransparency(item.Handle), 24, 26));
         Assert.DoesNotContain("mixed", group.OpacitySummary); Assert.Equal(outsideOpacity, native.GetTransparency(outsider.Handle));
         var bulk = (IntegerEditor)window.FindName("BulkOpacityEditor");
@@ -140,8 +143,9 @@ internal static class UiFollowupScenarios
             Capture((FrameworkElement)window.Content, Path.Combine(directory, $"{size}x700-Windows-fixture.png"));
             foreach (var editor in Visuals<IntegerEditor>(window).Where(c => ReferenceEquals(c.DataContext, first)).ToList())
             {
+                // Exact inputs are in the inspector, which scrolls on its own below or beside the tree.
                 var number = (TextBox)editor.FindName("NumberBox"); Assert.True(number.Focus()); Pump(window);
-                var viewport = Visuals<ScrollViewer>((TreeView)window.FindName("WindowTreeView")).First();
+                var viewport = (ScrollViewer)window.FindName("InspectorScroll");
                 var bounds = number.TransformToAncestor(viewport).TransformBounds(new Rect(number.RenderSize));
                 Assert.True(bounds.Top >= -1 && bounds.Bottom <= viewport.ActualHeight + 1, $"Exact input {editor.Label} must be fully reachable at 700px height: {bounds}, viewport {viewport.ActualHeight}.");
             }

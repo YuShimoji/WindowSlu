@@ -25,7 +25,8 @@ namespace WindowSlu
     /// </summary>
     public partial class MainWindow : Window, INotifyPropertyChanged
     {
-        private WindowInfo? _selectedWindowInfo;
+        // One source of truth for the operation target: the view model's selection (also what the inspector shows).
+        private WindowInfo? _selectedWindowInfo { get => _viewModel.SelectedWindow; set => _viewModel.SelectedWindow = value; }
         private readonly ThemeService _themeService;
         private readonly SettingsService _settingsService;
         private HotkeyService? _hotkeyService;
@@ -424,14 +425,109 @@ namespace WindowSlu
         private void CloseButton_Click(object sender, RoutedEventArgs e) { Close(); }
         private void WindowListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            _selectedWindowInfo = (sender as ListView)?.SelectedItem as WindowInfo;
-            _viewModel.SelectedWindow = _selectedWindowInfo;
-            if (_selectedWindowInfo != null)
+            // Losing the list selection (the tree took over, or the results were refreshed) keeps the current target.
+            if ((sender as ListView)?.SelectedItem is not WindowInfo info) return;
+            _selectedWindowInfo = info;
+            _viewModel.SelectedWindow = info;
+            ClearTreeSelection(WindowTreeView);
+            _viewModel.SelectedGroup = null;
+            RevealWindowControls(info);
+        }
+
+        // --- Search (quick jump) ---
+        private void WindowFilterTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
             {
-                ClearTreeSelection(WindowTreeView);
-                _viewModel.SelectedGroup = null;
-                RevealWindowControls(_selectedWindowInfo);
+                var target = AllWindowsListView.SelectedItem as WindowInfo ?? _viewModel.FilteredWindows.Cast<WindowInfo>().FirstOrDefault();
+                if (target == null || !SelectWindowInTree(target, focus: true))
+                    _viewModel.StatusText = _viewModel.IsSearching ? "No matching window to select." : "Type part of a window title or process name first.";
+                e.Handled = true;
             }
+            else if (e.Key == Key.Down && _viewModel.IsSearching && AllWindowsListView.Items.Count > 0)
+            {
+                if (AllWindowsListView.SelectedIndex < 0) AllWindowsListView.SelectedIndex = 0;
+                AllWindowsListView.UpdateLayout();
+                (AllWindowsListView.ItemContainerGenerator.ContainerFromIndex(AllWindowsListView.SelectedIndex) as ListViewItem)?.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && WindowFilterTextBox.Text.Length > 0)
+            {
+                WindowFilterTextBox.Clear();
+                e.Handled = true;
+            }
+        }
+
+        private void AllWindowsListView_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && AllWindowsListView.SelectedItem is WindowInfo info) { SelectWindowInTree(info, focus: true); e.Handled = true; }
+            else if (e.Key == Key.Up && AllWindowsListView.SelectedIndex <= 0) { WindowFilterTextBox.Focus(); e.Handled = true; }
+        }
+
+        private void AllWindowsListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            if (AllWindowsListView.SelectedItem is WindowInfo info) SelectWindowInTree(info, focus: true);
+        }
+
+        /// <summary>Selects the window's row in the tree (expanding its group), so the inspector shows it.</summary>
+        internal bool SelectWindowInTree(WindowInfo info, bool focus)
+        {
+            var group = _viewModel.WindowGroups.FirstOrDefault(g => g.Windows.Any(w => w.Handle == info.Handle));
+            if (group == null) return false;
+            var item = group.Windows.First(w => w.Handle == info.Handle);
+            group.IsExpanded = true;
+            WindowTreeView.UpdateLayout();
+            if (WindowTreeView.ItemContainerGenerator.ContainerFromItem(group) is not TreeViewItem parent) return false;
+            parent.IsExpanded = true; parent.UpdateLayout();
+            if (parent.ItemContainerGenerator.ContainerFromItem(item) is not TreeViewItem row) return false;
+            row.IsSelected = true;
+            row.BringIntoView();
+            if (focus) row.Focus();
+            return true;
+        }
+
+        // --- Inspector placement ---
+        /// <summary>From this width of the Windows tab body the inspector sits to the right of the tree instead of below it.</summary>
+        public const double SideInspectorMinWidth = 760;
+        public const double SideInspectorWidth = 370;
+        /// <summary>Default inspector height below the tree; the splitter changes it and the last height is kept.</summary>
+        public const double BottomInspectorHeight = 180;
+        private double _bottomInspectorHeight = BottomInspectorHeight;
+        public bool IsInspectorBeside => Grid.GetColumn(InspectorPanel) == 1;
+
+        private void WindowsBody_SizeChanged(object sender, SizeChangedEventArgs e) => PlaceInspector(e.NewSize.Width);
+
+        private void PlaceInspector(double width)
+        {
+            bool beside = width >= SideInspectorMinWidth;
+            if (beside == IsInspectorBeside && InspectorColumn.Width.Value == (beside ? SideInspectorWidth : 0)) return;
+            if (beside && InspectorRow.ActualHeight > 0) _bottomInspectorHeight = InspectorRow.ActualHeight;
+            Grid.SetRow(InspectorPanel, beside ? 0 : 2);
+            Grid.SetRowSpan(InspectorPanel, beside ? 3 : 1);
+            Grid.SetColumn(InspectorPanel, beside ? 1 : 0);
+            InspectorColumn.Width = new GridLength(beside ? SideInspectorWidth : 0);
+            InspectorSplitter.Visibility = beside ? Visibility.Collapsed : Visibility.Visible;
+            InspectorRow.MinHeight = beside ? 0 : 80;
+            InspectorRow.Height = new GridLength(beside ? 0 : _bottomInspectorHeight);
+            InspectorPanel.Margin = beside ? new Thickness(0, 0, 10, 0) : new Thickness(10, 4, 10, 0);
+            InspectorPanel.Padding = beside ? new Thickness(10, 0, 0, 0) : new Thickness(0, 4, 0, 0);
+            InspectorPanel.SetResourceReference(Border.BorderBrushProperty, "BorderColor");
+            InspectorPanel.BorderThickness = beside ? new Thickness(1, 0, 0, 0) : new Thickness(0);
+        }
+
+        // --- Toast and operation history ---
+        private void HistoryToggle_Click(object sender, RoutedEventArgs e) => _viewModel.History.IsPanelOpen = !_viewModel.History.IsPanelOpen;
+        private void ToastClose_Click(object sender, RoutedEventArgs e) => _viewModel.History.DismissToast();
+        private void ToastDetails_Click(object sender, RoutedEventArgs e) => _viewModel.History.IsPanelOpen = true;
+        private void ToastUndo_Click(object sender, RoutedEventArgs e)
+        {
+            var record = _viewModel.History.Toast;
+            _viewModel.History.DismissToast();
+            record?.RunUndo();
+        }
+        private void HistoryUndo_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: OperationRecord record }) record.RunUndo();
         }
 
         private void WindowTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
@@ -806,6 +902,7 @@ namespace WindowSlu
                     _hotkeyService?.UnregisterPresetHotkey(preset.Id);
                     PresetComboBox.SelectedItem = null;
                     _viewModel.StatusText = $"Deleted preset '{preset.Name}'. Undo is available below.";
+                    _viewModel.OfferUndo(() => UndoPresetDelete_Click(this, new RoutedEventArgs()));
                 }
                 else { PresetComboBox.SelectedItem = preset; _viewModel.StatusText = _viewModel.PresetService.LastError ?? "Delete failed."; }
                 _viewModel.OperationDetails = string.Empty;
@@ -926,6 +1023,7 @@ namespace WindowSlu
                 {
                     LayoutComboBox.SelectedItem = null;
                     _viewModel.StatusText = $"Deleted layout '{layout.Name}'. Undo is available below.";
+                    _viewModel.OfferUndo(() => UndoLayoutDelete_Click(this, new RoutedEventArgs()));
                 }
                 else { LayoutComboBox.SelectedItem = layout; _viewModel.StatusText = _viewModel.LayoutService.LastError ?? "Delete failed."; }
                 _viewModel.OperationDetails = string.Empty;

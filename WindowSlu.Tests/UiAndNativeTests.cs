@@ -50,10 +50,12 @@ public class UiAndNativeTests
         RunSta(() =>
         {
             string directory = Path.Combine(Path.GetTempPath(), "WindowSlu.UiTests", Guid.NewGuid().ToString("N"));
-            var app = new App();
+            var app = new App(showMainWindowOnStartup: false);
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             app.InitializeComponent();
-            app.ChangeTheme(WindowSlu.Theme.Dark);
+            // A fresh profile follows "System"; keep it independent of this machine's Windows theme.
+            app.Themes.ReadSystemTheme = () => WindowSlu.Services.Theme.Dark;
+            app.UseTheme(WindowSlu.Services.Theme.Dark);
             MainWindow? window = null;
             try
             {
@@ -172,6 +174,7 @@ public class UiAndNativeTests
                     }
                 }
                 UiImprovementScenarios.Run(app);
+                ReliabilityUiScenarios.Run(app);
                 viewModel.Windows.Clear();
                 Invoke(window, "DeleteGroup_Click");
                 Assert.Empty(viewModel.WindowGroups);

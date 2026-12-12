@@ -112,14 +112,51 @@ namespace WindowSlu.Models
         public string OpacitySummary => Windows.Count == 0 ? "Actual: no windows"
             : Windows.Select(w => w.Opacity).Distinct().Count() == 1 ? $"Actual: {Windows[0].Opacity}% ({Windows.Count} windows)"
             : $"Actual: mixed {Windows.Min(w => w.Opacity)}–{Windows.Max(w => w.Opacity)}% ({Windows.Count} windows)";
+        // Size inputs start from the first window's actual size and follow it until the user types a value.
+        private string _sizeWidthText = string.Empty;
+        private string _sizeHeightText = string.Empty;
+        private bool _sizeEdited;
+        public string SizeWidthText { get => _sizeWidthText; set { if (SetField(ref _sizeWidthText, value ?? string.Empty)) _sizeEdited = true; } }
+        public string SizeHeightText { get => _sizeHeightText; set { if (SetField(ref _sizeHeightText, value ?? string.Empty)) _sizeEdited = true; } }
+        /// <summary>True while the inputs hold the user's own values rather than the actual size.</summary>
+        public bool IsSizeEdited => _sizeEdited;
+        public string SizeSummary => Windows.Count == 0 ? "Actual size: no windows"
+            : Windows.Select(w => (w.Width, w.Height)).Distinct().Count() == 1 ? $"Actual size: {Windows[0].Width} × {Windows[0].Height} px"
+            : $"Actual size: mixed {Windows.Min(w => w.Width)}–{Windows.Max(w => w.Width)} × {Windows.Min(w => w.Height)}–{Windows.Max(w => w.Height)} px; inputs start from '{Windows[0].Title}'";
+
+        /// <summary>Shows the first window's actual size in the inputs. Without force, values the user typed are kept.</summary>
+        public void SyncSizeInputs(bool force = false)
+        {
+            if (_sizeEdited && !force) return;
+            SetField(ref _sizeWidthText, Windows.Count == 0 ? string.Empty : Windows[0].Width.ToString(), nameof(SizeWidthText));
+            SetField(ref _sizeHeightText, Windows.Count == 0 ? string.Empty : Windows[0].Height.ToString(), nameof(SizeHeightText));
+            _sizeEdited = false;
+        }
+
+        private static readonly string[] ObservedProperties = { nameof(WindowInfo.Opacity), nameof(WindowInfo.Width), nameof(WindowInfo.Height) };
         private readonly HashSet<WindowInfo> _observed = new();
         private void ObserveOpacity()
         {
-            foreach (var old in _observed.Where(w => !Windows.Contains(w)).ToList()) { PropertyChangedEventManager.RemoveHandler(old, WindowChanged, nameof(WindowInfo.Opacity)); _observed.Remove(old); }
-            foreach (var window in Windows.Where(w => !_observed.Contains(w))) { PropertyChangedEventManager.AddHandler(window, WindowChanged, nameof(WindowInfo.Opacity)); _observed.Add(window); }
+            foreach (var old in _observed.Where(w => !Windows.Contains(w)).ToList())
+            {
+                foreach (var property in ObservedProperties) PropertyChangedEventManager.RemoveHandler(old, WindowChanged, property);
+                _observed.Remove(old);
+            }
+            foreach (var window in Windows.Where(w => !_observed.Contains(w)))
+            {
+                foreach (var property in ObservedProperties) PropertyChangedEventManager.AddHandler(window, WindowChanged, property);
+                _observed.Add(window);
+            }
             OnPropertyChanged(nameof(OpacitySummary));
+            OnPropertyChanged(nameof(SizeSummary));
+            SyncSizeInputs();
         }
-        private void WindowChanged(object? sender, PropertyChangedEventArgs e) { if (e.PropertyName == nameof(WindowInfo.Opacity)) OnPropertyChanged(nameof(OpacitySummary)); }
+        private void WindowChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(WindowInfo.Opacity)) { OnPropertyChanged(nameof(OpacitySummary)); return; }
+            OnPropertyChanged(nameof(SizeSummary));
+            SyncSizeInputs();
+        }
 
         public WindowGroup()
         {

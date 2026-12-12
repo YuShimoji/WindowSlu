@@ -17,6 +17,7 @@ namespace WindowSlu.Services
         private readonly Dictionary<string, HotkeySetting> _presetHotkeys = new(StringComparer.Ordinal);
         private readonly List<string> _lastRegistrationErrors = new();
         private int _currentHotkeyId = 1;
+        private const int ErrorHotkeyAlreadyRegistered = 1409;
         private bool _disposed;
 
         public IReadOnlyList<string> LastRegistrationErrors => _lastRegistrationErrors.AsReadOnly();
@@ -109,11 +110,25 @@ namespace WindowSlu.Services
             UnregisterAllHotkeys();
             foreach (var setting in _settingsService.Settings.HotkeySettings ?? new List<HotkeySetting>())
             {
-                if (!setting.IsEnabled) continue;
+                if (!setting.IsEnabled)
+                {
+                    setting.SetRegistration(HotkeyRegistrationState.Disabled, "Turned off for this action; nothing is registered.");
+                    continue;
+                }
                 if (setting.Key == Key.None || setting.Modifiers == ModifierKeys.None)
                 {
                     if (setting.Modifiers == ModifierKeys.None)
                         LoggingService.LogInfo($"Skipping hotkey without modifiers: {setting.Key}");
+                    setting.SetRegistration(HotkeyRegistrationState.Invalid, "Needs a key together with Ctrl, Alt, Shift or Win. Use Edit to choose one.");
+                    continue;
+                }
+                var duplicate = _registeredHotkeys.Values.FirstOrDefault(other => other.Key == setting.Key && other.Modifiers == setting.Modifiers);
+                if (duplicate != null)
+                {
+                    var message = $"Hotkey {setting.Keys} for {setting.Action} is already used by {duplicate.Action} in WindowSlu.";
+                    _lastRegistrationErrors.Add(message);
+                    LoggingService.LogError(message);
+                    setting.SetRegistration(HotkeyRegistrationState.Conflict, $"Same keys as {duplicate.Action}. Choose different keys with Edit, then Save Hotkeys.");
                     continue;
                 }
                 RegisterHotkey(setting);
@@ -143,14 +158,30 @@ namespace WindowSlu.Services
             if (id <= 0) { _currentHotkeyId = 2; id = 1; }
             var modifiers = (uint)setting.Modifiers;
             var vk = (uint)KeyInterop.VirtualKeyFromKey(setting.Key);
-            if (_platform.RegisterHotKey(_windowHandle, id, modifiers, vk)) return true;
+            if (_platform.RegisterHotKey(_windowHandle, id, modifiers, vk))
+            {
+                setting.SetRegistration(HotkeyRegistrationState.Registered, $"Windows accepted {setting.Keys}.");
+                return true;
+            }
             var error = _platform.GetLastError();
+            setting.SetRegistration(error == ErrorHotkeyAlreadyRegistered ? HotkeyRegistrationState.Conflict : HotkeyRegistrationState.Failed,
+                error == ErrorHotkeyAlreadyRegistered
+                    ? $"{setting.Keys} is already registered by another application (Win32 1409). Choose different keys with Edit, then Save Hotkeys."
+                    : $"Windows refused {setting.Keys} (Win32 {error}).");
             var message = $"Failed to register hotkey {setting.Modifiers}+{setting.Key}" +
                 (setting.PresetId == null ? string.Empty : $" for preset '{setting.PresetId}'") + $". Win32Error: {error}.";
             _lastRegistrationErrors.Add(message);
             LoggingService.LogError(message);
             id = 0;
             return false;
+        }
+
+        /// <summary>Shows why nothing is registered while "Enable global hotkeys" is off.</summary>
+        public static void MarkGloballyOff(IEnumerable<HotkeySetting> settings)
+        {
+            foreach (var setting in settings)
+                setting.SetRegistration(setting.IsEnabled ? HotkeyRegistrationState.Off : HotkeyRegistrationState.Disabled,
+                    setting.IsEnabled ? "Global hotkeys are off. Check \"Enable global hotkeys\" and Save Hotkeys to register." : "Turned off for this action; nothing is registered.");
         }
 
         private void UnregisterRegistered(int id, HotkeySetting setting)

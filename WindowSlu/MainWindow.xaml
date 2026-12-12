@@ -7,6 +7,7 @@
         xmlns:converters="clr-namespace:WindowSlu.Converters"
         xmlns:vm="clr-namespace:WindowSlu.ViewModels"
         xmlns:controls="clr-namespace:WindowSlu.Controls"
+        xmlns:services="clr-namespace:WindowSlu.Services"
         xmlns:tb="http://www.hardcodet.net/taskbar"
         mc:Ignorable="d"
         Title="WindowSlu" Height="450" Width="800" Foreground="{DynamicResource ForegroundColor}"
@@ -367,13 +368,15 @@
                                               Margin="{TemplateBinding Padding}"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Border" Property="Background" Value="{DynamicResource HighlightColor}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
-                                <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AccentColor}"/>
-                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Border" Property="Background" Value="{DynamicResource HighlightColor}"/>
+                                <Setter TargetName="Border" Property="Background" Value="{DynamicResource ListItemHoverColor}"/>
+                            </Trigger>
+                            <!-- Same selection language as list rows; accent text on the highlight color was invisible in Light. -->
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Border" Property="Background" Value="{DynamicResource SelectedItemBackground}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
+                                <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource SelectedItemAccent}"/>
+                                <Setter TargetName="Border" Property="BorderThickness" Value="0,0,0,2"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -453,7 +456,7 @@
                            HorizontalAlignment="Left"
                            Margin="5,0"/>
 
-                <Button Grid.Column="2" Content="&#xE793;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" Click="ThemeToggleButton_Click" ToolTip="Toggle Theme"/>
+                <Button Grid.Column="2" Content="&#xE793;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" x:Name="ThemeToggleButton" Click="ThemeToggleButton_Click" ToolTip="Switch between Light and Dark" AutomationProperties.Name="Switch between Light and Dark"/>
                 <Button Grid.Column="3" Content="&#xE8A0;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" Click="TrayButton_Click" ToolTip="Minimize to Tray"/>
                 <Button Grid.Column="4" Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" Click="MinimizeButton_Click"/>
                 <Button Grid.Column="5" Content="&#xE739;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" Click="MaximizeButton_Click"/>
@@ -615,13 +618,24 @@
                                 <TreeView.Resources>
                                     <!-- グループヘッダーのテンプレート -->
                                     <HierarchicalDataTemplate DataType="{x:Type local:WindowGroup}" ItemsSource="{Binding Windows}">
-                                        <Border Background="{DynamicResource CardBackgroundColor}"
-                                                BorderBrush="{DynamicResource BorderColor}"
+                                        <Border x:Name="GroupHeaderCard"
                                                 BorderThickness="0,0,0,2"
                                                 CornerRadius="4"
                                                 Padding="8,6"
                                                 Margin="0,4,0,2"
                                                 AllowDrop="True" Drop="GroupHeader_Drop" DragOver="GroupHeader_DragOver" Tag="{Binding}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource CardBackgroundColor}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderColor}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource SelectedItemBackground}"/>
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource SelectedItemAccent}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto"/>
@@ -660,18 +674,19 @@
                                                     <TextBlock Text="{Binding OpacitySummary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11"/>
                                                 </DockPanel>
                                                 <controls:IntegerEditor Label="Set opacity" IsSetting="True" Value="{Binding OpacityTarget, Mode=OneWay}" ValueRequested="GroupValueRequested" AutomationProperties.Name="Group opacity percent"/>
+                                                <TextBlock x:Name="GroupSizeSummaryText" Text="{Binding SizeSummary}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0"/>
                                                 <WrapPanel Margin="0,3,0,0">
 
                                                 <TextBlock Text="Size (px):" VerticalAlignment="Center" Foreground="{DynamicResource MutedForegroundColor}" FontSize="10" Margin="0,0,4,0"/>
                                                 <TextBox x:Name="GroupWidthTextBox" AutomationProperties.Name="Group width"
-                                                         Width="48" Height="28" FontSize="11"
-                                                         Text="800"
+                                                         Width="52" Height="28" FontSize="11"
+                                                         Text="{Binding SizeWidthText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                          VerticalContentAlignment="Center"
                                                          Tag="{Binding}"/>
                                                 <TextBlock Text="x" VerticalAlignment="Center" Foreground="{DynamicResource MutedForegroundColor}" FontSize="10" Margin="2,0,2,0"/>
                                                 <TextBox x:Name="GroupHeightTextBox" AutomationProperties.Name="Group height"
-                                                         Width="48" Height="28" FontSize="11"
-                                                         Text="600"
+                                                         Width="52" Height="28" FontSize="11"
+                                                         Text="{Binding SizeHeightText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                                          VerticalContentAlignment="Center"
                                                          Tag="{Binding}"/>
                                                 <Button Content="Apply"
@@ -680,8 +695,8 @@
                                                         Margin="4,0,0,0"
                                                         AutomationProperties.Name="Apply group size" Click="GroupSizeApply_Click"
                                                         Tag="{Binding}"
-                                                        ToolTip="Apply size to all windows in this group"/>
-                                                                                                </WrapPanel>
+                                                        ToolTip="Apply this size to all windows in this group"/>
+                                                </WrapPanel>
                                             </StackPanel>
                                             </Grid>
                                         </Border>
@@ -712,6 +727,9 @@
                                         <Setter Property="Background" Value="Transparent"/>
                                         <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
                                         <Setter Property="Padding" Value="2"/>
+                                        <!-- Reserve the accent bar so selecting a row does not shift its content. -->
+                                        <Setter Property="BorderThickness" Value="3,0,0,0"/>
+                                        <Setter Property="BorderBrush" Value="Transparent"/>
                                         <Setter Property="Template">
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="TreeViewItem">
@@ -750,12 +768,13 @@
                                                         <Trigger Property="HasItems" Value="false">
                                                             <Setter TargetName="Expander" Property="Visibility" Value="Hidden"/>
                                                         </Trigger>
-                                                        <!-- 選択時の背景色は変えず、ホバー時のみ色を付ける -->
-                                                        <Trigger Property="IsSelected" Value="true">
-                                                            <Setter TargetName="Bd" Property="Background" Value="Transparent"/>
-                                                        </Trigger>
                                                         <Trigger Property="IsMouseOver" Value="true">
                                                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ListItemHoverColor}"/>
+                                                        </Trigger>
+                                                        <!-- The selected row is the operation target: keep it visible even while focus is in its editors. -->
+                                                        <Trigger Property="IsSelected" Value="true">
+                                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SelectedItemBackground}"/>
+                                                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource SelectedItemAccent}"/>
                                                         </Trigger>
                                                     </ControlTemplate.Triggers>
                                                 </ControlTemplate>
@@ -827,7 +846,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Process:" VerticalAlignment="Center" Foreground="{DynamicResource ForegroundColor}" FontSize="11"/>
                                     <TextBox AutomationProperties.Name="Target Process Name" Grid.Column="1" Text="{Binding TargetProcessName, UpdateSourceTrigger=PropertyChanged}" Margin="5,0" FontSize="11"
-                                             ToolTip="プロセス名でフィルタ（例: notepad, chrome）。空欄の場合は全てに適用"/>
+                                             ToolTip="Limit to a process name (e.g. notepad, chrome). Leave empty to apply to all processes."/>
                                 </Grid>
                                 <Grid Margin="0,5">
                                     <Grid.ColumnDefinitions>
@@ -842,7 +861,7 @@
                                               SelectedValuePath="Id"
                                               ItemsSource="{Binding DataContext.WindowGroups, RelativeSource={RelativeSource AncestorType=Window}}"
                                               Margin="5,0" FontSize="11"
-                                              ToolTip="ターゲットグループを選択。未選択の場合は全てに適用">
+                                              ToolTip="Limit to one group. Leave unselected to apply to all groups.">
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate>
                                                 <TextBlock Text="{Binding Name}"/>
@@ -859,7 +878,7 @@
                                     <TextBlock Text="Hotkey:" VerticalAlignment="Center" Foreground="{DynamicResource ForegroundColor}" FontSize="11"/>
                                     <TextBox AutomationProperties.Name="Hot Key" x:Name="HotKeyTextBox" Grid.Column="1"
                                              Text="{Binding HotKey, UpdateSourceTrigger=PropertyChanged}" Margin="5,0" FontSize="11"
-                                             ToolTip="ショートカットキー（例: F1, Ctrl+1, Ctrl+Shift+A）"
+                                             ToolTip="Press a key combination (e.g. F1, Ctrl+1, Ctrl+Shift+A). Escape clears it."
                                              PreviewKeyDown="HotKeyTextBox_PreviewKeyDown"/>
                                 </Grid>
 
@@ -951,8 +970,8 @@
                                     <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
                                 </ComboBox>
                                 <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal">
-                                    <Button Content="Restore" Click="RestoreLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="選択したレイアウトを復元"/>
-                                    <Button Content="Capture" Click="CaptureLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="現在の配置を保存"/>
+                                    <Button Content="Restore" Click="RestoreLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="Restore the selected layout"/>
+                                    <Button Content="Capture" Click="CaptureLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="Save the current arrangement as a new layout"/>
                                     <Button Content="Delete" Click="DeleteLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
                                 </StackPanel>
                             </Grid>
@@ -1026,7 +1045,7 @@
 
                         <!-- 操作ボタン -->
                         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                            <Button Content="Update" Click="UpdateLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="80" ToolTip="現在の配置でレイアウトを更新"/>
+                            <Button Content="Update" Click="UpdateLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="80" ToolTip="Replace the selected layout with the current arrangement"/>
                             <Button Content="Save All" Click="SaveLayouts_Click" Style="{StaticResource SettingsButtonStyle}" Width="80"/>
                         </StackPanel>
                     </Grid>
@@ -1035,10 +1054,13 @@
                     <ScrollViewer TextElement.Foreground="{DynamicResource ForegroundColor}" VerticalScrollBarVisibility="Auto" Margin="10">
                         <StackPanel>
                             <TextBlock Text="Appearance" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,10"/>
-                            <StackPanel Orientation="Horizontal" Margin="0,5,0,15">
-                                <Button Content="Light" Click="LightTheme_Click" Style="{StaticResource SettingsButtonStyle}"/>
-                                <Button Content="Dark" Click="DarkTheme_Click" Style="{StaticResource SettingsButtonStyle}"/>
-                            </StackPanel>
+                            <WrapPanel Margin="0,5,0,2">
+                                <TextBlock Text="Theme:" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <RadioButton x:Name="ThemeSystemRadio" GroupName="ThemeMode" Content="System" Tag="{x:Static services:ThemePreference.System}" Checked="ThemePreference_Checked" Margin="0,0,14,0" AutomationProperties.Name="Theme follows Windows"/>
+                                <RadioButton x:Name="ThemeLightRadio" GroupName="ThemeMode" Content="Light" Tag="{x:Static services:ThemePreference.Light}" Checked="ThemePreference_Checked" Margin="0,0,14,0" AutomationProperties.Name="Light theme"/>
+                                <RadioButton x:Name="ThemeDarkRadio" GroupName="ThemeMode" Content="Dark" Tag="{x:Static services:ThemePreference.Dark}" Checked="ThemePreference_Checked" AutomationProperties.Name="Dark theme"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="ThemeStatusText" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,0,0,15"/>
 
                             <CheckBox Content="Ctrl+MouseWheel adjusts window opacity" IsChecked="{Binding SettingsService.Settings.MouseWheelOpacityEnabled}" Foreground="{DynamicResource ForegroundColor}" Margin="0,15,0,5"/>
                             <Button Content="Save Preferences" Click="SavePreferences_Click" Style="{StaticResource SettingsButtonStyle}" HorizontalAlignment="Left"/>
@@ -1062,11 +1084,59 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
 
-                                                <CheckBox Content="{Binding Action}" IsChecked="{Binding IsEnabled}" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource ForegroundColor}"/>
+                                                <CheckBox Content="{Binding Action}" IsChecked="{Binding IsEnabled}" Click="HotkeyEnabled_Click" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource ForegroundColor}"/>
 
-                                                <TextBox AutomationProperties.Name="Keys" Text="{Binding Keys}" Grid.Column="1" IsReadOnly="True" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                <TextBox AutomationProperties.Name="Keys" Text="{Binding Keys, Mode=OneWay}" Grid.Column="1" IsReadOnly="True" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
                                                 <Button Content="Edit" Click="EditHotkey_Click" Tag="{Binding}" Grid.Column="2" Style="{StaticResource SettingsButtonStyle}" Width="60"/>
+
+                                                <!-- Registration result of the last apply: Registered / Conflict / Disabled ... -->
+                                                <DockPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,6,0,0" ToolTip="{Binding RegistrationDetail}">
+                                                    <Border x:Name="HotkeyStatusBadge" DockPanel.Dock="Left" CornerRadius="3" Padding="6,1" Margin="0,0,8,0" BorderThickness="1" VerticalAlignment="Top"
+                                                            AutomationProperties.Name="{Binding RegistrationStatus, StringFormat=Hotkey status: {0}}">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderColor}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RegistrationState}" Value="Registered">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource SuccessForeground}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding RegistrationState}" Value="Conflict">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource ErrorForeground}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding RegistrationState}" Value="Failed">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource ErrorForeground}"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding RegistrationState}" Value="Invalid">
+                                                                        <Setter Property="BorderBrush" Value="{DynamicResource ErrorForeground}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock x:Name="HotkeyStatusText" Text="{Binding RegistrationStatus}" FontSize="11" FontWeight="SemiBold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource MutedForegroundColor}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding RegistrationState}" Value="Registered">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource SuccessForeground}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RegistrationState}" Value="Conflict">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource ErrorForeground}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RegistrationState}" Value="Failed">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource ErrorForeground}"/>
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding RegistrationState}" Value="Invalid">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource ErrorForeground}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Border>
+                                                    <TextBlock Text="{Binding RegistrationDetail}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}" VerticalAlignment="Center"/>
+                                                </DockPanel>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -1096,22 +1166,24 @@
                 <TabItem Header="About" Style="{DynamicResource ThemedTabItemStyle}">
                     <ScrollViewer TextElement.Foreground="{DynamicResource ForegroundColor}" VerticalScrollBarVisibility="Auto" Margin="10">
                         <StackPanel>
-                            <TextBlock Text="WindowSluへようこそ" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
-                            <TextBlock Text="このアプリケーションは、ウィンドウの透明度調整や最前面表示を簡単に行うためのツールです。" TextWrapping="Wrap" Margin="0,0,0,15"/>
+                            <TextBlock Text="Welcome to WindowSlu" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
+                            <TextBlock Text="WindowSlu adjusts window opacity, keeps windows on top and arranges groups of windows." TextWrapping="Wrap" Margin="0,0,0,15"/>
 
-                            <TextBlock Text="現在利用可能な機能" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <TextBlock Text="Available features" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
-                            <TextBlock Text="■ 透明度の調整" FontWeight="Bold" Margin="0,10,0,5"/>
-                            <TextBlock Text="・リスト内のスライダーを操作して、各ウィンドウの透明度を調整できます。" TextWrapping="Wrap"/>
-                            <TextBlock Text="・ホットキー: Ctrl + Alt + ↑ / ↓" TextWrapping="Wrap"/>
+                            <TextBlock Text="■ Opacity" FontWeight="Bold" Margin="0,10,0,5"/>
+                            <TextBlock Text="• Use a window's Opacity controls in Windows, or the group and bulk controls." TextWrapping="Wrap"/>
+                            <TextBlock Text="• Hotkeys (default): Ctrl + Alt + Shift + Up / Down. Settings shows whether each hotkey is registered." TextWrapping="Wrap"/>
 
-                            <TextBlock Text="■ 最前面表示 (ピン留め)" FontWeight="Bold" Margin="0,10,0,5"/>
-                            <TextBlock Text="・リスト右側の 📌 アイコンをクリックすると、そのウィンドウが常に最前面に表示されます。もう一度クリックすると解除されます。" TextWrapping="Wrap"/>
-                            <TextBlock Text="・ホットキー: Ctrl + Alt + T" TextWrapping="Wrap"/>
+                            <TextBlock Text="■ Always on Top (pin)" FontWeight="Bold" Margin="0,10,0,5"/>
+                            <TextBlock Text="• Click 📌 on a window row to keep it above other windows. Click again to release it." TextWrapping="Wrap"/>
+                            <TextBlock Text="• Hotkey (default): Ctrl + Alt + Shift + T" TextWrapping="Wrap"/>
 
-                            <TextBlock Text="--- 開発中の機能 ---" FontSize="12" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,20,0,5"/>
-                            <TextBlock Text="・クリックスルー (👻)" Foreground="{DynamicResource MutedForegroundColor}" TextWrapping="Wrap"/>
-                            <TextBlock Text="・全ウィンドウの一括操作" Foreground="{DynamicResource MutedForegroundColor}" TextWrapping="Wrap"/>
+                            <TextBlock Text="■ Click-through" FontWeight="Bold" Margin="0,10,0,5"/>
+                            <TextBlock Text="• Click 👻 on a window row to let clicks pass through it. Hotkey (default): Ctrl + Alt + Shift + C" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="■ Groups, presets and layouts" FontWeight="Bold" Margin="0,10,0,5"/>
+                            <TextBlock Text="• See Help for groups, split and cascade arrangement, presets, layouts and Undo." TextWrapping="Wrap"/>
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>

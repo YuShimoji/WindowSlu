@@ -197,9 +197,9 @@ internal static class UiImprovementScenarios
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); encoder.Save(file);
                     File.WriteAllLines(Path.Combine(output, $"{(int)window.Width}-{name}-peers.txt"), PeerNames(UIElementAutomationPeer.CreatePeerForElement(tabs)!));
                 }
-                foreach (var theme in new[] { WindowSlu.Theme.Dark, WindowSlu.Theme.Light })
+                foreach (var theme in new[] { WindowSlu.Services.Theme.Dark, WindowSlu.Services.Theme.Light })
                 {
-                    app.ChangeTheme(theme); tabs.SelectedIndex = 1; window.Width = 525; Pump(window);
+                    app.UseTheme(theme); tabs.SelectedIndex = 1; window.Width = 525; Pump(window);
                     var bitmap = new RenderTargetBitmap(525, 700, 96, 96, PixelFormats.Pbgra32); bitmap.Render((FrameworkElement)window.Content);
                     using var file = File.Create(Path.Combine(output, $"525-Presets-{theme}.png"));
                     var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap)); encoder.Save(file);
@@ -209,7 +209,7 @@ internal static class UiImprovementScenarios
                     Assert.NotEqual(((SolidColorBrush)selectedItem.Background).Color, ((SolidColorBrush)text.Foreground).Color);
                     picker.IsDropDownOpen = false;
                 }
-                app.ChangeTheme(WindowSlu.Theme.Dark);
+                app.UseTheme(WindowSlu.Services.Theme.Dark);
                 tabs.SelectedIndex = 0; window.Width = 525; Pump(window);
                 // Optional bounded visible host for Computer Use; a stop file avoids modifying user apps.
                 if (Environment.GetEnvironmentVariable("WINDOWSLU_HOLD_UI") == "1")

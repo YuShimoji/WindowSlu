@@ -30,7 +30,7 @@ namespace WindowSlu
         private readonly SettingsService _settingsService;
         private HotkeyService? _hotkeyService;
         private GlobalMouseHookService? _globalMouseHookService;
-        private Services.Theme _currentTheme = Services.Theme.Dark;
+        private bool _syncingThemeControls;
         private IntPtr _hwnd;
 
         private Hardcodet.Wpf.TaskbarNotification.TaskbarIcon? MyNotifyIcon;
@@ -51,7 +51,7 @@ namespace WindowSlu
             InitializeIndicatorTimer();
 
             var windowService = windowServiceOverride ?? new WindowService();
-            _themeService = new ThemeService();
+            _themeService = (Application.Current as App)?.Themes ?? new ThemeService();
             _settingsService = new SettingsService(dataDirectory == null ? null : System.IO.Path.Combine(dataDirectory, "settings.json"));
             _viewModel = new MainViewModel(_settingsService, windowService, this, dataDirectory, enableSystemHooks);
             this.DataContext = _viewModel;
@@ -118,12 +118,11 @@ namespace WindowSlu
                 LoggingService.LogError($"Failed to initialize GlobalMouseHookService: {ex.Message}");
             }
 
-            // Apply saved theme
-            if (Enum.TryParse<Services.Theme>(_settingsService.Settings.Theme, out var savedTheme))
-            {
-                _currentTheme = savedTheme;
-                _themeService.ApplyTheme(_currentTheme);
-            }
+            // The saved mode is the only theme source; System alone follows later Windows changes.
+            _themeService.ThemeChanged += ThemeService_ThemeChanged;
+            _themeService.SetMode(ThemeService.ParseMode(_settingsService.Settings.Theme));
+            // Each Settings row shows its registration result; until hotkeys are applied nothing is registered.
+            HotkeyService.MarkGloballyOff(_settingsService.Settings.HotkeySettings);
 
             Loaded += MainWindow_Loaded;
             Closed += MainWindow_Closed;
@@ -345,8 +344,7 @@ namespace WindowSlu
             if (double.IsFinite(this.Width)) _settingsService.Settings.WindowWidth = this.Width;
             if (double.IsFinite(this.Height)) _settingsService.Settings.WindowHeight = this.Height;
 
-            // Save current theme
-            _settingsService.Settings.Theme = _currentTheme.ToString();
+            _themeService.ThemeChanged -= ThemeService_ThemeChanged;
 
             if (_viewModel.PresetService.LastError == null && !_viewModel.PresetService.SavePresets())
                 MessageBox.Show(_viewModel.PresetService.LastError, "Groups save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -616,14 +614,10 @@ namespace WindowSlu
         {
             if (sender is Button button && button.Tag is WindowGroup group)
             {
-                // ボタンの親要素からTextBoxを探す
-                var parent = button.Parent as Panel;
-                if (parent == null) return;
-
-                var widthBox = parent.Children.OfType<TextBox>().FirstOrDefault(t => t.Name == "GroupWidthTextBox");
-                var heightBox = parent.Children.OfType<TextBox>().FirstOrDefault(t => t.Name == "GroupHeightTextBox");
-                if (!int.TryParse(widthBox?.Text, out int width) || !int.TryParse(heightBox?.Text, out int height) || width <= 0 || height <= 0)
-                { _viewModel.StatusText = "Enter positive whole numbers for both group dimensions (px); no windows were changed."; return; }
+                // The inputs are bound to the group: they start from the first window's actual size.
+                if (!int.TryParse(group.SizeWidthText, out int width) || !int.TryParse(group.SizeHeightText, out int height)
+                    || width <= 0 || height <= 0 || width > 16384 || height > 16384)
+                { _viewModel.StatusText = "Enter whole numbers from 1 to 16384 for both group dimensions (px); no windows were changed."; return; }
 
                 var result = new WindowOperationResult();
                 foreach (var window in group.Windows)
@@ -633,14 +627,47 @@ namespace WindowSlu
                     if (changed) result.Succeeded++;
                     else { result.Failed++; result.Details.Add($"'{window.Title}': actual {window.Width} x {window.Height} px"); }
                 }
+                // Show what the windows actually became, not the request.
+                group.SyncSizeInputs(force: true);
                 ShowOperationResult("Group resize", result);
             }
         }
 
         private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
         {
-            _currentTheme = _currentTheme == Services.Theme.Dark ? Services.Theme.Light : Services.Theme.Dark;
-            _themeService.ApplyTheme(_currentTheme);
+            _themeService.ToggleExplicit();
+            PersistThemeMode();
+        }
+
+        private void ThemePreference_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_syncingThemeControls || sender is not RadioButton { Tag: ThemePreference mode } || mode == _themeService.Mode) return;
+            _themeService.SetMode(mode);
+            PersistThemeMode();
+        }
+
+        private void PersistThemeMode()
+        {
+            _settingsService.Settings.Theme = _themeService.Mode.ToString();
+            _viewModel.StatusText = _settingsService.SaveSettings()
+                ? $"Theme: {_themeService.Describe()} (saved)" : _settingsService.LastError!;
+            _viewModel.OperationDetails = string.Empty;
+        }
+
+        private void ThemeService_ThemeChanged(object? sender, EventArgs e)
+        {
+            _syncingThemeControls = true;
+            try
+            {
+                ThemeSystemRadio.IsChecked = _themeService.Mode == ThemePreference.System;
+                ThemeLightRadio.IsChecked = _themeService.Mode == ThemePreference.Light;
+                ThemeDarkRadio.IsChecked = _themeService.Mode == ThemePreference.Dark;
+            }
+            finally { _syncingThemeControls = false; }
+            ThemeStatusText.Text = _themeService.Mode == ThemePreference.System
+                ? $"Following Windows (currently {_themeService.EffectiveTheme})."
+                : $"{_themeService.Mode} is kept even when Windows changes its theme.";
+            ThemeToggleButton.ToolTip = $"Theme: {_themeService.Describe()}. Click to switch to {(_themeService.EffectiveTheme == Services.Theme.Dark ? "Light" : "Dark")}.";
         }
 
         // --- Drag & Drop Event Handlers ---
@@ -751,18 +778,6 @@ namespace WindowSlu
                 };
                 layoutsMenu.Items.Add(item);
             }
-        }
-
-        private void LightTheme_Click(object sender, RoutedEventArgs e)
-        {
-            _currentTheme = Services.Theme.Light;
-            _themeService.ApplyTheme(_currentTheme);
-        }
-
-        private void DarkTheme_Click(object sender, RoutedEventArgs e)
-        {
-            _currentTheme = Services.Theme.Dark;
-            _themeService.ApplyTheme(_currentTheme);
         }
 
         // --- Preset Event Handlers ---
@@ -1016,6 +1031,10 @@ namespace WindowSlu
                 };
                 stackPanel.Children.Add(instructionText);
 
+                var originalKey = setting.Key;
+                var originalModifiers = setting.Modifiers;
+                var originalKeys = setting.Keys;
+                bool accepted = false;
                 var keyTextBox = new TextBox
                 {
                     IsReadOnly = true,
@@ -1071,6 +1090,7 @@ namespace WindowSlu
 
                 okButton.Click += (s, args) =>
                 {
+                    accepted = true;
                     dialog.Close();
                 };
 
@@ -1082,6 +1102,16 @@ namespace WindowSlu
                 dialog.ShowDialog();
 
                 keyTextBox.KeyDown -= keyDownHandler;
+                if (!accepted)
+                {
+                    // Cancel or closing the dialog keeps the previous assignment.
+                    setting.Key = originalKey; setting.Modifiers = originalModifiers; setting.Keys = originalKeys;
+                }
+                else if (setting.Key != originalKey || setting.Modifiers != originalModifiers)
+                {
+                    setting.SetRegistration(HotkeyRegistrationState.Pending, $"Changed to {setting.Keys}. Save Hotkeys to register it.");
+                }
+                setting.NotifyKeysChanged();
             }
         }
 
@@ -1106,13 +1136,21 @@ namespace WindowSlu
             else
             {
                 _hotkeyService?.Dispose(); _hotkeyService = null;
+                HotkeyService.MarkGloballyOff(_settingsService.Settings.HotkeySettings);
                 _viewModel.StatusText = "Hotkeys disabled and saved";
             }
         }
 
+        private void HotkeyEnabled_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is CheckBox { DataContext: HotkeySetting setting })
+                setting.SetRegistration(HotkeyRegistrationState.Pending, setting.IsEnabled
+                    ? "Turned on. Save Hotkeys to register it." : "Turned off. Save Hotkeys to release it.");
+        }
+
         private void ResetHotkeys_Click(object sender, RoutedEventArgs e)
         {
-            _settingsService.Settings.HotkeySettings = new ApplicationSettings().HotkeySettings;
+            _settingsService.Settings.HotkeySettings = ApplicationSettings.CreateDefaultHotkeys();
             HotkeySettingsList.ItemsSource = _settingsService.Settings.HotkeySettings;
             SaveHotkeys_Click(sender, e);
         }

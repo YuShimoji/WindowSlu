@@ -101,9 +101,9 @@ internal static class UiFollowupScenarios
                 outsiderOpacityUnchanged = native.GetTransparency(outsider.Handle) == outsideOpacity
             }, new JsonSerializerOptions { WriteIndented = true }));
         }
-        foreach (var theme in new[] { WindowSlu.Theme.Dark, WindowSlu.Theme.Light })
+        foreach (var theme in new[] { WindowSlu.Services.Theme.Dark, WindowSlu.Services.Theme.Light })
         {
-            app.ChangeTheme(theme); Pump(window);
+            app.UseTheme(theme); Pump(window);
             PaletteFixture(app, window, theme, directory);
             // The actual extra hotkey Window uses the same App-level input palette.
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
@@ -128,7 +128,7 @@ internal static class UiFollowupScenarios
             tabs.SelectedIndex = 1; Pump(window);
             if (directory != null) Capture((FrameworkElement)window.Content, Path.Combine(directory, $"525-Presets-{theme}-fixture.png"));
         }
-        app.ChangeTheme(WindowSlu.Theme.Dark); tabs.SelectedIndex = 0;
+        app.UseTheme(WindowSlu.Services.Theme.Dark); tabs.SelectedIndex = 0;
         if (directory != null)
         foreach (int size in new[] { 525, 800 })
         {
@@ -152,7 +152,7 @@ internal static class UiFollowupScenarios
         window.Width = 525; window.Height = 700; Pump(window);
     }
 
-    private static void PaletteFixture(App app, Window owner, WindowSlu.Theme theme, string? directory)
+    private static void PaletteFixture(App app, Window owner, WindowSlu.Services.Theme theme, string? directory)
     {
         var fields = new[] { new TextBox { Text = "Editable sample 850 px" }, new TextBox { Text = "Read only Ctrl+Alt+Up", IsReadOnly = true },
             new TextBox { Text = "Disabled sample 75%", IsEnabled = false }, new TextBox { Text = "Selected text sample" } };

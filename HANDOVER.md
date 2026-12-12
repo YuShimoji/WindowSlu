@@ -1,6 +1,6 @@
 # WindowSlu 開発申し送り
 
-## 2026-12-13 Phase 5：v2.4.0 リリース準備（文書・zip 整理完了、PR #1 作成済み、統合とタグは指示待ち）
+## 2026-12-13 Phase 5：v2.4.0 リリース（PR #1 マージ、タグ、Release 公開まで完了）
 
 本人依頼: Phase 3 の報告後に「Phase 5 に進む」。リポジトリ内で完結する作業を行い、作業ブランチに commit/push した。master への統合・PR・`v2.4.0` タグは、最初の依頼の「指示があるまで行わない」と公開（GitHub Release の作成）に当たるため行っていない。
 
@@ -13,8 +13,8 @@
 - 証跡: `D:\AI-Runs\WindowSlu\phase5-20261213\`（`tests-release.trx`、`publish\`、`WindowSlu-v2.4.0-win-x64.zip`）。通常の publish 先には出力していない。
 - PR: 本人の「PR を作成する」で [YuShimoji/WindowSlu#1](https://github.com/YuShimoji/WindowSlu/pull/1)（master ← 作業ブランチ）を作成した。CI（ci.yml）は作成時点で実行中、競合なし。
 - PR のレビュー指摘（自動レビュー、P2）への対応: 通知・履歴の Undo が共有スタックの最新の削除を戻していたため、プリセット A→B の順に削除して A の Undo を押すと B が復元されていた（Phase 2 で入れた不具合）。各記録の Undo は自分の削除項目だけを戻し、既に戻した項目なら「already restored」と表示して何もしないよう直した（`PresetService`/`LayoutService.UndoDelete(target, …)`）。単体テストと UI テストを追加し、修正前の動作に戻すと失敗することを確認。テスト87件成功。
-- 残り（本人の指示で実行）: PR の CI 成功を確認して master へ統合 → master の統合コミットに `v2.4.0` タグを push → release.yml が Release を作成。
-- 未確認: publish した exe の起動（この端末で起動すると通常プロファイルが作られるため行っていない）、GitHub Actions 上での release.yml の実行。Phase 1〜3 の未確認（通常起動での実操作、元の端末のホットキー、DPI混在）は変わらない。
+- リリース: 本人の「CI が通ったらマージして v2.4.0 タグを付ける」で実行。修正後の head `9755250` の CI（ci.yml）成功を確認してから PR #1 を merge commit でマージ（master `93582c4`）。`93582c4` に注釈付きタグ `v2.4.0` を付けて push し、release.yml（run `49009487415`）の回帰テスト・publish・zip・Release 作成がすべて成功した。[Release v2.4.0](https://github.com/YuShimoji/WindowSlu/releases/tag/v2.4.0) は Latest、資産 `WindowSlu-v2.4.0-win-x64.zip`（579,059 bytes）、リリースノートは自動生成（PR #1 へのリンクのみ）。
+- 未確認: Release の zip を取得して起動すること（この端末で起動すると通常プロファイルが作られるため行っていない）。この記録の commit は作業ブランチにあり、master には次の PR で入る。Phase 1〜3 の未確認（通常起動での実操作、元の端末のホットキー、DPI混在）は変わらない。
 
 ## 2026-12-13 Phase 3：常駐ツールとしての完成度（実装・ローカル検証完了）
 

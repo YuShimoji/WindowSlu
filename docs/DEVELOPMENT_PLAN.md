@@ -64,7 +64,7 @@
 | ★ | **設定のエクスポート／インポート** | presets/layouts/groups/settings をまとめて1 JSON に。PC移行・バックアップ用 |
 | ★ | **日本語UI** | 文言を `.resx` 化し英日切替 |
 
-### Phase 5: リリースと文書整理（K）— 文書・zip 整理は完了 2026-12-13、master 統合とタグは本人の指示待ち
+### Phase 5: リリースと文書整理（K）— 完了 2026-12-13（PR #1 マージ、v2.4.0 公開）
 
 - 旧 zip を Git 管理から外し（`git rm --cached` + `.gitignore`）、GitHub Releases の配布へ一本化。
 - HANDOVER の 2024 年記述を「履歴」へ移し、ROADMAP を本計画の Phase 構成で更新。

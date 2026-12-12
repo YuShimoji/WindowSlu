@@ -31,6 +31,14 @@
 
 ### 🔥 新機能の使い方
 
+#### 常駐・起動・クリックスルーの緊急解除
+- **トレイアイコン**: 起動中は常にトレイにアイコンが出ます。右クリックで Show / Release all click-through / Reset all to 100% / Set All Opacity / Apply Preset / Restore Layout / Exit を選べます
+- **×で閉じる動作**: Settings の「Close button (×) hides WindowSlu to the tray」をオンにすると、×でトレイへ格納します（初回だけ通知が出ます）。終了はトレイの Exit です。既定はオフ（×で終了）です
+- **最小化状態で起動**: 「Start hidden in the tray」をオンにすると、起動時にウィンドウを出さずトレイに常駐します
+- **Windows起動時に開始**: 「Start with Windows (this user)」で `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に、今起動している exe を登録・解除します。チェックはレジストリの実際の状態を表示し、別の場所の exe が登録されているときはその旨を表示します
+- **クリックスルーの緊急解除**: クリックスルーにした窓で画面が操作できなくなったら、トレイの「Release all click-through」か、ホットキー有効時は `Ctrl` + `Alt` + `Shift` + `Esc`（既定）で、一覧にあるすべての窓のクリックスルーを解除します
+- **一覧の更新**: ウィンドウの作成・破棄・表示/非表示・タイトル変更・前面切替を検知して自動更新します（連続した変化は1回にまとめます）。取りこぼし対策として8秒ごとの定期更新も続けます
+
 #### グループ化機能
 - **自動グループ化**: 同じプロセス名のウィンドウが自動でグループ化されます
 - **手動グループ作成**: Windowsタブの「Group name」に名前を入力し「New Group」で作成します。ウィンドウを選択中なら、そのウィンドウが追加されます

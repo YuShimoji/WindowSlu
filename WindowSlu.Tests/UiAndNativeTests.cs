@@ -183,6 +183,7 @@ public class UiAndNativeTests
                 ReliabilityUiScenarios.Run(app);
                 InspectorUiScenarios.Run(app);
                 ResidentUiScenarios.Run(app);
+                DisplayUiScenarios.Run(app);
                 viewModel.Windows.Clear();
                 Invoke(window, "DeleteGroup_Click");
                 Assert.Empty(viewModel.WindowGroups);

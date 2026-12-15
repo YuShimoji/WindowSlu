@@ -44,7 +44,7 @@ namespace WindowSlu
         private readonly bool _enableSystemHooks;
         public MainWindow() : this(null, true) { }
 
-        public MainWindow(string? dataDirectory, bool enableSystemHooks, WindowService? windowServiceOverride = null)
+        public MainWindow(string? dataDirectory, bool enableSystemHooks, WindowService? windowServiceOverride = null, IDisplayPlatform? displayPlatformOverride = null)
         {
             _enableSystemHooks = enableSystemHooks;
             LoggingService.LogInfo("MainWindow constructor called.");
@@ -54,7 +54,10 @@ namespace WindowSlu
             var windowService = windowServiceOverride ?? new WindowService();
             _themeService = (Application.Current as App)?.Themes ?? new ThemeService();
             _settingsService = new SettingsService(dataDirectory == null ? null : System.IO.Path.Combine(dataDirectory, "settings.json"));
-            _viewModel = new MainViewModel(_settingsService, windowService, this, dataDirectory, enableSystemHooks);
+            _viewModel = new MainViewModel(_settingsService, windowService, this, dataDirectory, enableSystemHooks, displayPlatformOverride);
+            _viewModel.Display.PresetEdited += (s, e) => SaveDisplayPresets(_viewModel.Display.SelectedPreset);
+            // Windows, another tool or a remote client can change the displays: keep the Display tab current.
+            if (enableSystemHooks) Microsoft.Win32.SystemEvents.DisplaySettingsChanged += SystemEvents_DisplaySettingsChanged;
             this.DataContext = _viewModel;
 
             // Tests can render the UI without installing system input hooks.
@@ -128,6 +131,8 @@ namespace WindowSlu
             // Start with Windows lives in HKCU\...\Run; an isolated host (tests) uses memory and never touches the registry.
             Startup = new StartupRegistration(enableSystemHooks ? new RegistryStartupStore() : new MemoryStartupStore(), Environment.ProcessPath);
             RefreshStartupControls();
+            AboutVersionText.Text = $"Version {VersionText}";
+            AboutPathText.Text = $"Running from {Environment.ProcessPath ?? "an unknown location"}";
             if (enableSystemHooks && _settingsService.Settings.StartMinimized) WindowState = WindowState.Minimized; // hidden to the tray once loaded
             if (Application.Current != null) Application.Current.SessionEnding += App_SessionEnding;
 
@@ -137,6 +142,22 @@ namespace WindowSlu
         }
 
         public StartupRegistration Startup { get; }
+
+        /// <summary>"2.5.0 (commit 1a2b3c4)": the version and the commit it was built from, to tell which copy a shortcut opens.</summary>
+        public static string VersionText
+        {
+            get
+            {
+                var assembly = typeof(MainWindow).Assembly;
+                string informational = System.Reflection.CustomAttributeExtensions
+                    .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(assembly)?.InformationalVersion
+                    ?? assembly.GetName().Version?.ToString() ?? "unknown";
+                int plus = informational.IndexOf('+');
+                if (plus < 0) return informational;
+                string commit = informational[(plus + 1)..];
+                return $"{informational[..plus]} (commit {(commit.Length > 7 ? commit[..7] : commit)})";
+            }
+        }
         /// <summary>True once WindowSlu is really exiting (tray Exit, Windows sign-out): closing no longer hides to the tray.</summary>
         private bool _exiting;
         private bool _trayHintShown;
@@ -198,6 +219,19 @@ namespace WindowSlu
             if (action == HotkeyAction.ReleaseAllClickThrough)
             {
                 ReleaseAllClickThrough();
+                return;
+            }
+            // Display settings do not depend on the foreground window either.
+            if (action == HotkeyAction.ApplyDisplayPreset)
+            {
+                var displayPreset = setting.PresetId == null ? null : _viewModel.Display.Store.GetById(setting.PresetId);
+                if (displayPreset == null) _viewModel.StatusText = "Display preset not found";
+                else ApplyDisplayPreset(displayPreset);
+                return;
+            }
+            if (action == HotkeyAction.RestoreDisplaySettings)
+            {
+                RestoreDisplaySettings();
                 return;
             }
 
@@ -265,6 +299,9 @@ namespace WindowSlu
             var errors = _hotkeyService.LastRegistrationErrors.ToList();
             foreach (var preset in _viewModel.PresetService.Presets)
                 if (!string.IsNullOrWhiteSpace(preset.HotKey) && !_hotkeyService.RegisterPresetHotkey(preset.Id, preset.HotKey))
+                    errors.AddRange(_hotkeyService.LastRegistrationErrors);
+            foreach (var preset in _viewModel.Display.Store.Presets)
+                if (!string.IsNullOrWhiteSpace(preset.HotKey) && !_hotkeyService.RegisterPresetHotkey(preset.Id, preset.HotKey, HotkeyAction.ApplyDisplayPreset))
                     errors.AddRange(_hotkeyService.LastRegistrationErrors);
             _viewModel.StatusText = errors.Count == 0 ? "Hotkeys enabled" : string.Join("; ", errors);
         }
@@ -348,6 +385,16 @@ namespace WindowSlu
                     layoutsMenu.SubmenuOpened += (s, e) => RefreshLayoutsSubmenu(layoutsMenu);
                     _contextMenu.Items.Add(layoutsMenu);
 
+                    // Display presets: switch resolution, scale and HDR without opening the window (for example, before streaming).
+                    _contextMenu.Items.Add(new Separator());
+                    var displayMenu = new MenuItem { Header = "Display presets" };
+                    displayMenu.Items.Add(new MenuItem { Header = "(No display presets)", IsEnabled = false });
+                    displayMenu.SubmenuOpened += (s, e) => RefreshDisplayPresetsSubmenu(displayMenu);
+                    _contextMenu.Items.Add(displayMenu);
+                    var restoreDisplayItem = new MenuItem { Header = "Restore previous display settings" };
+                    restoreDisplayItem.Click += (s, e) => RestoreDisplaySettings();
+                    _contextMenu.Items.Add(restoreDisplayItem);
+
                     _contextMenu.Items.Add(new Separator());
 
                     // Exit
@@ -391,6 +438,9 @@ namespace WindowSlu
 
             _themeService.ThemeChanged -= ThemeService_ThemeChanged;
             if (Application.Current != null) Application.Current.SessionEnding -= App_SessionEnding;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
+            // An unanswered prompt means Revert, also when WindowSlu exits before the countdown ends.
+            PendingDisplayConfirmation?.Revert();
 
             if (_viewModel.PresetService.LastError == null && !_viewModel.PresetService.SavePresets())
                 MessageBox.Show(_viewModel.PresetService.LastError, "Groups save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -863,7 +913,20 @@ namespace WindowSlu
         private void ShowWindow() { if(MyNotifyIcon != null) { Show(); WindowState = WindowState.Normal; Activate(); MyNotifyIcon.Visibility = Visibility.Visible; } }
         private void NotifyIcon_DoubleClick(object sender, RoutedEventArgs e) { ShowWindow(); }
         private void ShowMenuItem_Click(object sender, RoutedEventArgs e) { ShowWindow(); }
-        private void ExitMenuItem_Click(object sender, RoutedEventArgs e) { _exiting = true; Close(); }
+        private void ExitMenuItem_Click(object sender, RoutedEventArgs e) => ExitApplication();
+
+        /// <summary>Exits like the tray's Exit (settings are saved); used by <c>WindowSlu.exe --exit</c>.</summary>
+        public void ExitApplication() { _exiting = true; Close(); }
+
+        /// <summary>Another launch (Start menu, desktop shortcut) found this copy running: show it instead.</summary>
+        public void ShowFromAnotherLaunch()
+        {
+            Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+            Activate();
+            Topmost = true; Topmost = false; // bring it above the window that was active
+            if (MyNotifyIcon != null) MyNotifyIcon.Visibility = Visibility.Visible;
+        }
 
         /// <summary>Makes every managed window clickable again (tray, hotkey). Windows that were not click-through are untouched.</summary>
         public WindowOperationResult ReleaseAllClickThrough()
@@ -1365,6 +1428,221 @@ namespace WindowSlu
             foreach (var window in _viewModel.GetOpacityTargets())
                 if (SetTransparency(window.Handle, opacity)) result.Succeeded++; else result.Failed++;
             ShowOperationResult($"{_viewModel.OpacityTargetDescription}: opacity {opacity}%", result);
+        }
+
+        // --- Display presets ---
+
+        /// <summary>How long the "Keep these display settings?" prompt waits before reverting.</summary>
+        public TimeSpan DisplayConfirmTimeout { get; set; } = DisplayConfirmWindow.DefaultTimeout;
+
+        /// <summary>The open "Keep these display settings?" prompt, if any.</summary>
+        public DisplayConfirmWindow? PendingDisplayConfirmation { get; private set; }
+
+        private void SystemEvents_DisplaySettingsChanged(object? sender, EventArgs e) =>
+            Dispatcher.BeginInvoke(new Action(() => { if (PendingDisplayConfirmation == null) _viewModel.Display.RefreshDisplays(); }));
+
+        /// <summary>Applies a display preset (Display tab, tray, hotkey) and, when the preset asks for it, starts the keep/revert prompt.</summary>
+        public DisplayApplyResult ApplyDisplayPreset(DisplayPreset preset)
+        {
+            // A newer change replaces an unanswered prompt: the earlier change counts as kept, and Restore previous now goes back to it.
+            if (PendingDisplayConfirmation is { } earlier)
+            {
+                earlier.Decided -= DisplayConfirmation_Decided;
+                PendingDisplayConfirmation = null;
+                earlier.Keep();
+            }
+            var result = _viewModel.Display.Service.Apply(preset);
+            var display = _viewModel.Display;
+            var selected = display.SelectedPreset;
+            display.RefreshDisplays();
+            display.SelectedPreset = selected;
+            ShowOperationResult($"Display preset '{preset.Name}'", result);
+            NotifyWhileHidden(_viewModel.StatusText);
+            if (preset.ConfirmWithRevert && result.Changed > 0)
+            {
+                var prompt = new DisplayConfirmWindow(preset.Name, DisplayConfirmTimeout);
+                prompt.Decided += DisplayConfirmation_Decided;
+                PendingDisplayConfirmation = prompt;
+                prompt.Show();
+            }
+            return result;
+        }
+
+        private void DisplayConfirmation_Decided(object? sender, bool keep)
+        {
+            if (sender is DisplayConfirmWindow prompt) prompt.Decided -= DisplayConfirmation_Decided;
+            PendingDisplayConfirmation = null;
+            if (keep) { _viewModel.StatusText = "Display settings kept."; return; }
+            bool timedOut = sender is DisplayConfirmWindow { TimedOut: true };
+            RestoreDisplaySettings(timedOut ? "Display settings reverted (no answer)" : "Display settings reverted");
+        }
+
+        /// <summary>Goes back to the display settings before the latest display preset (Display tab, tray, hotkey, prompt).</summary>
+        public DisplayApplyResult RestoreDisplaySettings(string action = "Restore previous display settings")
+        {
+            if (PendingDisplayConfirmation is { } pending)
+            {
+                pending.Decided -= DisplayConfirmation_Decided;
+                PendingDisplayConfirmation = null;
+                pending.Revert(); // closes the prompt; the restore happens below
+            }
+            var result = _viewModel.Display.Service.RestorePrevious();
+            var display = _viewModel.Display;
+            var selected = display.SelectedPreset;
+            display.RefreshDisplays();
+            display.SelectedPreset = selected;
+            ShowOperationResult(action, result);
+            NotifyWhileHidden(_viewModel.StatusText);
+            return result;
+        }
+
+        /// <summary>A hotkey or tray action while WindowSlu is hidden: say what happened in a balloon as well.</summary>
+        private void NotifyWhileHidden(string message)
+        {
+            if (!IsVisible && MyNotifyIcon != null)
+                MyNotifyIcon.ShowBalloonTip("WindowSlu", message, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
+        }
+
+        private bool SaveDisplayPresets(DisplayPreset? preset)
+        {
+            bool saved = _viewModel.Display.Store.Save();
+            _viewModel.StatusText = saved
+                ? (preset == null ? "Display presets saved" : $"Display preset '{preset.Name}': saved")
+                : _viewModel.Display.Store.LastError ?? "Could not save display presets.";
+            return saved;
+        }
+
+        private void RefreshDisplayPresetsSubmenu(MenuItem menu)
+        {
+            menu.Items.Clear();
+            if (_viewModel.Display.Store.Presets.Count == 0)
+            {
+                menu.Items.Add(new MenuItem { Header = "(No display presets)", IsEnabled = false });
+                return;
+            }
+            foreach (var preset in _viewModel.Display.Store.Presets)
+            {
+                var item = new MenuItem { Header = preset.Name, Tag = preset };
+                if (!string.IsNullOrWhiteSpace(preset.HotKey)) item.InputGestureText = preset.HotKey;
+                item.Click += (s, e) => { if (s is MenuItem { Tag: DisplayPreset p }) ApplyDisplayPreset(p); };
+                menu.Items.Add(item);
+            }
+        }
+
+        private void RefreshDisplays_Click(object sender, RoutedEventArgs e)
+        {
+            var display = _viewModel.Display;
+            var selected = display.SelectedPreset;
+            display.RefreshDisplays();
+            display.SelectedPreset = selected;
+            _viewModel.StatusText = display.DisplaysStatus;
+        }
+
+        private void ApplyDisplayPreset_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.Display.SelectedPreset is { } preset) ApplyDisplayPreset(preset);
+            else _viewModel.StatusText = "Select a display preset first.";
+        }
+
+        private void CaptureDisplayPreset_Click(object sender, RoutedEventArgs e)
+        {
+            var display = _viewModel.Display;
+            display.RefreshDisplays();
+            if (display.Displays.Count == 0) { _viewModel.StatusText = "Could not capture: " + display.DisplaysStatus; return; }
+            var preset = display.Service.Capture(display.Store.UniqueName(display.Store.Presets.Count == 0 ? "Remote" : "Display preset"));
+            if (!display.Store.Add(preset)) { _viewModel.StatusText = display.Store.LastError ?? "Could not save display presets."; return; }
+            display.SelectedPreset = preset;
+            _viewModel.StatusText = $"Captured display preset '{preset.Name}' ({preset.Entries.Count} display{(preset.Entries.Count == 1 ? "" : "s")}). Rename it and change values below.";
+        }
+
+        private void DeleteDisplayPreset_Click(object sender, RoutedEventArgs e)
+        {
+            var display = _viewModel.Display;
+            if (display.SelectedPreset is not { } preset) return;
+            if (!display.Store.Delete(preset.Id)) { _viewModel.StatusText = display.Store.LastError ?? "Delete failed."; return; }
+            _hotkeyService?.UnregisterPresetHotkey(preset.Id);
+            display.SelectedPreset = null;
+            _viewModel.StatusText = $"Deleted display preset '{preset.Name}'. Undo is available below.";
+            _viewModel.OfferUndo(() => UndoDisplayPresetDelete(preset));
+        }
+
+        private void UndoDisplayPresetDelete_Click(object sender, RoutedEventArgs e) => UndoDisplayPresetDelete(null);
+
+        private void UndoDisplayPresetDelete(DisplayPreset? target)
+        {
+            var store = _viewModel.Display.Store;
+            if (target != null && !store.IsDeleted(target)) { _viewModel.StatusText = $"Display preset '{target.Name}' was already restored."; return; }
+            if (!store.UndoDelete(target, out var preset)) { _viewModel.StatusText = store.LastError ?? "Nothing to undo."; return; }
+            _viewModel.Display.SelectedPreset = preset;
+            bool registered = _hotkeyService == null || string.IsNullOrWhiteSpace(preset!.HotKey)
+                || _hotkeyService.RegisterPresetHotkey(preset.Id, preset.HotKey, HotkeyAction.ApplyDisplayPreset);
+            _viewModel.StatusText = $"Restored display preset '{preset!.Name}' and saved." + (registered ? "" : " Hotkey conflict: " + string.Join("; ", _hotkeyService!.LastRegistrationErrors));
+        }
+
+        private void RestoreDisplay_Click(object sender, RoutedEventArgs e) => RestoreDisplaySettings();
+
+        private void DisplayPresetName_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.Display.SelectedPreset is { } preset) SaveDisplayPresets(preset);
+        }
+
+        private void DisplayConfirm_Click(object sender, RoutedEventArgs e)
+        {
+            if (_viewModel.Display.SelectedPreset is { } preset) SaveDisplayPresets(preset);
+        }
+
+        private void RemoveDisplayEntry_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement { Tag: DisplayEntryEditor editor }) _viewModel.Display.RemoveEntry(editor);
+        }
+
+        private void DisplayHotKeyTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (_viewModel.Display.SelectedPreset is not { } preset) return;
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            if (key == Key.Tab) return; // Tab leaves the box without changing the assignment.
+            e.Handled = true;
+            if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            SetDisplayPresetHotkey(preset, key == Key.Escape ? null : HotkeyText(Keyboard.Modifiers, key));
+        }
+
+        /// <summary>"Ctrl+Alt+Shift+1" style text, the format preset hotkeys are saved in.</summary>
+        public static string HotkeyText(ModifierKeys modifiers, Key key)
+        {
+            var parts = new List<string>();
+            if (modifiers.HasFlag(ModifierKeys.Windows)) parts.Add("Win");
+            if (modifiers.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
+            if (modifiers.HasFlag(ModifierKeys.Alt)) parts.Add("Alt");
+            if (modifiers.HasFlag(ModifierKeys.Shift)) parts.Add("Shift");
+            parts.Add(key.ToString());
+            return string.Join("+", parts);
+        }
+
+        /// <summary>Assigns (or clears with null) a display preset hotkey; with hotkeys on it is registered first and kept only if Windows accepts it.</summary>
+        public bool SetDisplayPresetHotkey(DisplayPreset preset, string? hotkey)
+        {
+            if (hotkey == null)
+            {
+                preset.HotKey = null;
+                _hotkeyService?.UnregisterPresetHotkey(preset.Id);
+                return SaveDisplayPresets(preset);
+            }
+            if (!hotkey.Contains('+'))
+            {
+                _viewModel.StatusText = $"Could not use '{hotkey}': a display preset hotkey needs Ctrl, Alt, Shift or Win.";
+                return false;
+            }
+            if (_hotkeyService != null && !_hotkeyService.RegisterPresetHotkey(preset.Id, hotkey, HotkeyAction.ApplyDisplayPreset))
+            {
+                _viewModel.StatusText = "Could not use the hotkey: " + string.Join("; ", _hotkeyService.LastRegistrationErrors);
+                return false;
+            }
+            preset.HotKey = hotkey;
+            bool saved = _viewModel.Display.Store.Save();
+            _viewModel.StatusText = saved
+                ? $"Display preset '{preset.Name}': hotkey {hotkey} saved" + (_hotkeyService == null ? " (turn on global hotkeys in Settings to use it)" : "")
+                : _viewModel.Display.Store.LastError ?? "Could not save display presets.";
+            return saved;
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

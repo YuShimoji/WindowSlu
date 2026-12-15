@@ -1101,6 +1101,104 @@
                         </StackPanel>
                     </Grid>
                 </TabItem>
+                <!-- Display tab: display presets (resolution, refresh rate, scale, HDR) -->
+                <TabItem Header="Display" Style="{DynamicResource ThemedTabItemStyle}">
+                    <ScrollViewer x:Name="DisplayTabScroll" TextElement.Foreground="{DynamicResource ForegroundColor}" VerticalScrollBarVisibility="Auto" Margin="10" DataContext="{Binding Display}">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <Button DockPanel.Dock="Right" Content="Refresh" Click="RefreshDisplays_Click" Style="{StaticResource SettingsButtonStyle}" Margin="0" ToolTip="Read the current display settings from Windows again"/>
+                                <TextBlock Text="Displays" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundColor}" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <ItemsControl x:Name="DisplayList" ItemsSource="{Binding Displays}" AutomationProperties.Name="Connected displays">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="4" Padding="8,5" Margin="0,0,0,4">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ForegroundColor}"/>
+                                                <TextBlock Text="{Binding Summary}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock x:Name="DisplaysStatusText" Text="{Binding DisplaysStatus}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,0,0,12"/>
+
+                            <TextBlock Text="Display presets" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,6"/>
+                            <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,0,0,8"
+                                       Text="Set Windows up once the way you want (for example, for remote streaming), choose Capture current, then switch with Apply, a hotkey or the tray menu."/>
+                            <ComboBox x:Name="DisplayPresetComboBox" ItemsSource="{Binding Store.Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                                      AutomationProperties.Name="Saved display preset" Margin="0,0,0,6">
+                                <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <WrapPanel Margin="0,0,0,4">
+                                <Button x:Name="ApplyDisplayPresetButton" Content="Apply" Click="ApplyDisplayPreset_Click" IsEnabled="{Binding HasSelectedPreset}" Style="{StaticResource SettingsButtonStyle}" MinWidth="70" Margin="0,0,5,4"
+                                        AutomationProperties.Name="Apply the selected display preset"/>
+                                <Button x:Name="CaptureDisplayPresetButton" Content="Capture current" Click="CaptureDisplayPreset_Click" Style="{StaticResource SettingsButtonStyle}" Margin="0,0,5,4"
+                                        ToolTip="Save every display's current resolution, refresh rate, scale and HDR as a new preset"/>
+                                <Button x:Name="DeleteDisplayPresetButton" Content="Delete" Click="DeleteDisplayPreset_Click" IsEnabled="{Binding HasSelectedPreset}" Style="{StaticResource SettingsButtonStyle}" MinWidth="70" Margin="0,0,5,4"/>
+                                <Button x:Name="UndoDisplayPresetButton" Content="{Binding Store.UndoDescription}" IsEnabled="{Binding Store.CanUndoDeletion}" Click="UndoDisplayPresetDelete_Click" Style="{StaticResource SettingsButtonStyle}" Margin="0,0,5,4"/>
+                            </WrapPanel>
+                            <Button x:Name="RestoreDisplayButton" Content="{Binding RestoreDescription}" IsEnabled="{Binding CanRestore}" Click="RestoreDisplay_Click" Style="{StaticResource SettingsButtonStyle}" HorizontalAlignment="Left" Margin="0,0,0,12"
+                                    ToolTip="Go back to the display settings before the latest display preset (also in the tray menu and the RestoreDisplaySettings hotkey)"/>
+
+                            <!-- Editor of the selected preset -->
+                            <StackPanel x:Name="DisplayPresetEditor" DataContext="{Binding SelectedPreset}">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Name:" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="DisplayPresetNameBox" Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" LostFocus="DisplayPresetName_LostFocus" AutomationProperties.Name="Display preset name"/>
+                                </Grid>
+                                <Grid Margin="0,3">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <TextBlock Text="Hotkey:" VerticalAlignment="Center"/>
+                                    <TextBox x:Name="DisplayHotKeyTextBox" Grid.Column="1" Text="{Binding HotKey, Mode=OneWay}" IsReadOnly="True" PreviewKeyDown="DisplayHotKeyTextBox_PreviewKeyDown"
+                                             AutomationProperties.Name="Display preset hotkey" ToolTip="Click here and press a key combination with Ctrl, Alt, Shift or Win (e.g. Ctrl+Alt+Shift+1). Escape clears it."/>
+                                </Grid>
+                                <CheckBox x:Name="DisplayConfirmCheck" Content="Ask to keep the change (reverts after 15 s without an answer)" IsChecked="{Binding ConfirmWithRevert}" Click="DisplayConfirm_Click" Margin="0,6,0,8"
+                                          Foreground="{DynamicResource ForegroundColor}" AutomationProperties.Name="Ask to keep display changes"/>
+
+                                <ItemsControl x:Name="DisplayEntryList" ItemsSource="{Binding DataContext.EntryEditors, ElementName=DisplayTabScroll}" AutomationProperties.Name="Displays in this preset">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" CornerRadius="4" Padding="8,6" Margin="0,0,0,6">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Content="Remove" Click="RemoveDisplayEntry_Click" Tag="{Binding}" Style="{StaticResource SettingsButtonStyle}" Margin="0"
+                                                                ToolTip="Leave this display unchanged by the preset"/>
+                                                        <TextBlock Text="{Binding TargetText}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding CurrentText}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,2,0,4"/>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                                        <TextBlock Text="Resolution:" VerticalAlignment="Center"/>
+                                                        <ComboBox Grid.Column="1" ItemsSource="{Binding ResolutionOptions}" SelectedItem="{Binding SelectedResolution, Mode=TwoWay}" Margin="0,2" AutomationProperties.Name="Resolution"/>
+                                                        <TextBlock Grid.Row="1" Text="Refresh rate:" VerticalAlignment="Center"/>
+                                                        <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{Binding RefreshOptions}" SelectedItem="{Binding SelectedRefresh, Mode=TwoWay}" Margin="0,2" AutomationProperties.Name="Refresh rate"/>
+                                                        <TextBlock Grid.Row="2" Text="Scale:" VerticalAlignment="Center"/>
+                                                        <ComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{Binding ScaleOptions}" SelectedItem="{Binding SelectedScale, Mode=TwoWay}" Margin="0,2" AutomationProperties.Name="Scale"/>
+                                                        <TextBlock Grid.Row="3" Text="HDR:" VerticalAlignment="Center"/>
+                                                        <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding HdrOptions}" SelectedItem="{Binding SelectedHdr, Mode=TwoWay}" Margin="0,2" AutomationProperties.Name="HDR"/>
+                                                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding HdrNote}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}"/>
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,2,0,0"
+                                           Text="Unchanged leaves a setting as it is. Order: resolution and refresh rate, then HDR, then scale. Scale uses the same Windows request as Settings; if Windows refuses it, the other settings still apply. Edits are saved automatically."/>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
                 <TabItem Header="Settings" Style="{DynamicResource ThemedTabItemStyle}">
                     <ScrollViewer TextElement.Foreground="{DynamicResource ForegroundColor}" VerticalScrollBarVisibility="Auto" Margin="10">
                         <StackPanel>
@@ -1225,7 +1323,10 @@
                     <ScrollViewer TextElement.Foreground="{DynamicResource ForegroundColor}" VerticalScrollBarVisibility="Auto" Margin="10">
                         <StackPanel>
                             <TextBlock Text="Welcome to WindowSlu" FontSize="16" FontWeight="Bold" Margin="0,0,0,10"/>
-                            <TextBlock Text="WindowSlu adjusts window opacity, keeps windows on top and arranges groups of windows." TextWrapping="Wrap" Margin="0,0,0,15"/>
+                            <TextBlock Text="WindowSlu adjusts window opacity, keeps windows on top and arranges groups of windows." TextWrapping="Wrap" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="AboutVersionText" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.Name="WindowSlu version"/>
+                            <TextBlock x:Name="AboutPathText" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,2,0,15"
+                                       ToolTip="The Start menu and desktop shortcuts made by scripts/Install-WindowSlu.ps1 open %LOCALAPPDATA%\Programs\WindowSlu\WindowSlu.exe"/>
 
                             <TextBlock Text="Available features" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
@@ -1239,6 +1340,9 @@
 
                             <TextBlock Text="■ Click-through" FontWeight="Bold" Margin="0,10,0,5"/>
                             <TextBlock Text="• Click 👻 on a window row to let clicks pass through it. Hotkey (default): Ctrl + Alt + Shift + C. To undo it everywhere: tray menu → Release all click-through, or Ctrl + Alt + Shift + Esc" TextWrapping="Wrap"/>
+
+                            <TextBlock Text="■ Display presets" FontWeight="Bold" Margin="0,10,0,5"/>
+                            <TextBlock Text="• Display tab: capture the resolution, refresh rate, scale and HDR of every display, then switch with Apply, a hotkey or the tray menu. Restore previous (default Ctrl + Alt + Shift + R) goes back." TextWrapping="Wrap"/>
 
                             <TextBlock Text="■ Groups, presets and layouts" FontWeight="Bold" Margin="0,10,0,5"/>
                             <TextBlock Text="• See Help for groups, split and cascade arrangement, presets, layouts and Undo." TextWrapping="Wrap"/>

@@ -68,7 +68,7 @@ internal static class ResidentUiScenarios
 
             // 3) Start with Windows: the check box shows the store's actual state.
             var tabs = (TabControl)window.FindName("MainTabs");
-            tabs.SelectedIndex = 3; Pump(window);
+            tabs.SelectedIndex = ReliabilityUiScenarios.SettingsTab; Pump(window);
             var startCheck = (CheckBox)window.FindName("StartWithWindowsCheck");
             var startStatus = (TextBlock)window.FindName("StartupStatusText");
             var store = (MemoryStartupStore)window.Startup.Store;

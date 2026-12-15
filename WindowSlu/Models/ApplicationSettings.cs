@@ -58,7 +58,9 @@ namespace WindowSlu.Models
                 new HotkeySetting { Action = HotkeyAction.ToggleClickThrough,Key = Key.C,    Modifiers = Combo, Parameter = 0,  IsEnabled = true },
                 new HotkeySetting { Action = HotkeyAction.SetAllTo80,        Key = Key.A,    Modifiers = Combo, Parameter = 80, IsEnabled = true },
                 // Emergency release; existing profiles get this row appended once, their other rows stay as saved.
-                new HotkeySetting { Action = HotkeyAction.ReleaseAllClickThrough, Key = Key.Escape, Modifiers = Combo, Parameter = 0, IsEnabled = true }
+                new HotkeySetting { Action = HotkeyAction.ReleaseAllClickThrough, Key = Key.Escape, Modifiers = Combo, Parameter = 0, IsEnabled = true },
+                // Display presets: back to the settings before the latest one (appended like the emergency release).
+                new HotkeySetting { Action = HotkeyAction.RestoreDisplaySettings, Key = Key.R, Modifiers = Combo, Parameter = 0, IsEnabled = true }
             };
         }
 

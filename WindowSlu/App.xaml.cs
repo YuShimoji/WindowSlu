@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using Microsoft.Win32;
 using WindowSlu.Services;
@@ -37,12 +38,44 @@ namespace WindowSlu
         /// <summary>The only theme owner: title bar, Settings and Windows changes all go through it.</summary>
         public ThemeService Themes { get; } = new ThemeService();
 
+        private SingleInstanceService? _instance;
+
+        /// <summary>What a launch should do, from its command line.</summary>
+        public enum LaunchRequest { Start, ExitRunningCopy }
+
+        public static LaunchRequest ParseArguments(string[] args) =>
+            args.Any(a => string.Equals(a, "--exit", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "/exit", StringComparison.OrdinalIgnoreCase))
+                ? LaunchRequest.ExitRunningCopy : LaunchRequest.Start;
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-            if (!_showMainWindowOnStartup) return;
+            if (!_showMainWindowOnStartup) return; // isolated hosts (tests) never take the single-instance lock
+
+            if (ParseArguments(e.Args) == LaunchRequest.ExitRunningCopy)
+            {
+                // Used by scripts/Install-WindowSlu.ps1 before it replaces the executable.
+                bool sent = SingleInstanceService.SignalExit();
+                LoggingService.LogInfo(sent ? "--exit: asked the running WindowSlu to exit." : "--exit: no running WindowSlu answered.");
+                Shutdown(sent ? 0 : 1);
+                return;
+            }
+
+            _instance = SingleInstanceService.TryAcquire();
+            if (_instance == null)
+            {
+                // Already running (for example in the tray): bring that copy forward instead of starting a second one.
+                LoggingService.LogInfo("WindowSlu is already running; asked it to show its window.");
+                SingleInstanceService.SignalShow();
+                Shutdown();
+                return;
+            }
+            Exit += (s, args) => _instance?.Dispose();
+
             // MainWindow applies the saved theme mode before it is shown.
             var mainWindow = new MainWindow();
+            _instance.ShowRequested += () => Dispatcher.BeginInvoke(new Action(mainWindow.ShowFromAnotherLaunch));
+            _instance.ExitRequested += () => Dispatcher.BeginInvoke(new Action(mainWindow.ExitApplication));
             mainWindow.Show();
         }
 

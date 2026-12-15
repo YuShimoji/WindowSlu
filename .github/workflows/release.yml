@@ -26,8 +26,9 @@ jobs:
 
       - name: Restore and Publish
         working-directory: WindowSlu
+        # Self-contained single file, as in WindowSlu.csproj: runs without installing the .NET Desktop Runtime.
         run: |
-          dotnet publish -c Release -r win-x64 --self-contained false
+          dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
 
       - name: Create zip package
         shell: pwsh
@@ -40,7 +41,7 @@ jobs:
 
       - name: Create GitHub Release
         id: create_release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |

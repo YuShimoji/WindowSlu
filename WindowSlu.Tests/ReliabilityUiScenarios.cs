@@ -16,6 +16,8 @@ namespace WindowSlu.Tests;
 // Shares the existing STA Application; operates only on dedicated hidden HWNDs and a temporary profile.
 internal static class ReliabilityUiScenarios
 {
+    /// <summary>Tab order: Windows, Presets, Layouts, Display, Settings, Help, About.</summary>
+    public const int SettingsTab = 4;
     private const string LegacyProfile = """
         { "theme": "Light", "hotkeys_enabled": false, "hotkey_settings": [
           { "Action": 2, "Keys": "Ctrl+Alt+Up", "Parameter": 5, "IsEnabled": true, "Key": 24, "Modifiers": 3 },
@@ -151,7 +153,7 @@ internal static class ReliabilityUiScenarios
             Assert.Contains("Group resize: 2 succeeded", vm.StatusText);
 
             // 4) Settings shows each hotkey's registration result; legacy assignments stay as saved.
-            tabs.SelectedIndex = 3; Pump(window);
+            tabs.SelectedIndex = SettingsTab; Pump(window);
             var rows = vm.SettingsService.Settings.HotkeySettings;
             Assert.Equal("Ctrl+Alt+Up", rows[0].Keys);
             Assert.All(StatusTexts(window), text => Assert.Equal("Off", text));
@@ -165,10 +167,10 @@ internal static class ReliabilityUiScenarios
             Assert.Equal(HotkeyRegistrationState.Pending, rows[2].RegistrationState);
             hotkeys.ReloadSettings(); Pump(window);
             // The emergency release row is appended to the legacy profile and registers like the others.
-            Assert.Equal(new[] { "Conflict", "Registered", "Disabled", "Registered", "Registered", "Registered" }, StatusTexts(window));
+            Assert.Equal(new[] { "Conflict", "Registered", "Disabled", "Registered", "Registered", "Registered", "Registered" }, StatusTexts(window));
             Assert.Contains("1409", rows[0].RegistrationDetail);
             Assert.Contains(Visuals<TextBlock>((ItemsControl)window.FindName("HotkeySettingsList")), t => t.Text == rows[0].RegistrationDetail);
-            Assert.Equal(new[] { "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Ctrl+Alt+T", "Ctrl+Alt+C", "Ctrl+Alt+Shift+A", "Ctrl+Alt+Shift+Escape" },
+            Assert.Equal(new[] { "Ctrl+Alt+Up", "Ctrl+Alt+Down", "Ctrl+Alt+T", "Ctrl+Alt+C", "Ctrl+Alt+Shift+A", "Ctrl+Alt+Shift+Escape", "Ctrl+Alt+Shift+R" },
                 new SettingsService(settingsPath).Settings.HotkeySettings.Select(h => h.Keys));
 
             // 5) No Japanese text remains in any tab, including tooltips.
@@ -207,14 +209,14 @@ internal static class ReliabilityUiScenarios
             Capture((FrameworkElement)window.Content, Path.Combine(output, $"{width}x700-Windows-window-selected-{theme}.png"));
             groupItem.IsSelected = true; treeScroll.ScrollToTop(); Pump(window);
             Capture((FrameworkElement)window.Content, Path.Combine(output, $"{width}x700-Windows-group-selected-{theme}.png"));
-            tabs.SelectedIndex = 3; Pump(window);
+            tabs.SelectedIndex = SettingsTab; Pump(window);
             var settingsScroll = Visuals<ScrollViewer>((FrameworkElement)window.Content).First(x => x.IsVisible && x.Content is StackPanel);
             settingsScroll.ScrollToTop(); Pump(window);
             Capture((FrameworkElement)window.Content, Path.Combine(output, $"{width}x700-Settings-top-{theme}.png"));
             var list = (ItemsControl)window.FindName("HotkeySettingsList");
             settingsScroll.ScrollToVerticalOffset(settingsScroll.VerticalOffset + list.TransformToAncestor(settingsScroll).Transform(new Point(0, 0)).Y - 60); Pump(window);
             Capture((FrameworkElement)window.Content, Path.Combine(output, $"{width}x700-Settings-hotkeys-{theme}.png"));
-            foreach (int tab in new[] { 1, 2, 5 })
+            foreach (int tab in new[] { 1, 2, 3, 6 })
             {
                 tabs.SelectedIndex = tab; Pump(window);
                 Capture((FrameworkElement)window.Content, Path.Combine(output, $"{width}x700-{((TabItem)tabs.SelectedItem).Header}-{theme}.png"));

@@ -88,7 +88,7 @@ public class ResidentServicesTests
             Assert.Equal(saved, File.ReadAllText(path)); // loading does not rewrite the file
             Assert.Equal(Key.PageUp, migrated[0].Key);
             Assert.Equal(HotkeyAction.ReleaseAllClickThrough, migrated[^1].Action);
-            Assert.Equal(6, migrated.Count);
+            Assert.Equal(7, migrated.Count);
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }

@@ -19,11 +19,13 @@
 
 ## 使い方
 
-1.  **実行ファイルの入手**:
-    *   [GitHub Releases](https://github.com/YuShimoji/WindowSlu/releases) から最新の `WindowSlu-vX.Y.Z-win-x64.zip` をダウンロードして展開します（.NET 10 Desktop Runtime が必要です）。
-    *   (または、このリポジトリをクローンしてビルドする場合、 `WindowSlu/bin/Release/net10.0-windows/win-x64/publish/` ディレクトリ内に生成されます)
+1.  **インストール（スタートメニューのアイコンを常に最新版にする）**:
+    *   PowerShell で `scripts\Install-WindowSlu.ps1` を実行します。このcheckoutをビルドして `%LOCALAPPDATA%\Programs\WindowSlu\WindowSlu.exe` に配置し、スタートメニュー（とデスクトップにある場合はデスクトップ）の「WindowSlu」をこの exe へ向けます。「Windows起動時に開始」が別の場所の exe を指していれば、新しい場所へ書き換えます。
+    *   GitHub Releases の最新版を入れる場合は `scripts\Install-WindowSlu.ps1 -Source Release`。起動中の WindowSlu は `WindowSlu.exe --exit` で正常終了させてから置き換えます（応答しない場合は停止して案内します。`-Force` で強制終了）。旧版は同じフォルダの `backup\<日時>\` に退避し、設定（`%APPDATA%\WindowSlu`）は変更しません。`-Launch` で配置後に起動、`-DesktopShortcut` でデスクトップのアイコンも作成します。
+    *   手動で入れる場合は [GitHub Releases](https://github.com/YuShimoji/WindowSlu/releases) の `WindowSlu-vX.Y.Z-win-x64.zip` を展開します（v2.5.0 以降は .NET Runtime 不要の単一 exe）。
+    *   起動中の版と exe の場所は About タブの先頭に表示されます（例: `2.5.0 (commit 79f7b08)`）。
 2.  **起動**:
-    *   `WindowSlu.exe` をダブルクリックして実行します。
+    *   スタートメニューの「WindowSlu」から起動します。WindowSlu は1つだけ起動します。既に起動中なら、2回目の起動は起動中のウィンドウを前面に出して終了します。
 3.  **基本操作**:
     *   Windowsタブで操作したいウィンドウを選択します。
     *   スライダーを動かして透明度を変更します。
@@ -38,6 +40,15 @@
 - **Windows起動時に開始**: 「Start with Windows (this user)」で `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` に、今起動している exe を登録・解除します。チェックはレジストリの実際の状態を表示し、別の場所の exe が登録されているときはその旨を表示します
 - **クリックスルーの緊急解除**: クリックスルーにした窓で画面が操作できなくなったら、トレイの「Release all click-through」か、ホットキー有効時は `Ctrl` + `Alt` + `Shift` + `Esc`（既定）で、一覧にあるすべての窓のクリックスルーを解除します
 - **一覧の更新**: ウィンドウの作成・破棄・表示/非表示・タイトル変更・前面切替を検知して自動更新します（連続した変化は1回にまとめます）。取りこぼし対策として8秒ごとの定期更新も続けます
+
+#### ディスプレイ プリセット（v2.5.0）
+画面ストリーミング（Parsec、Sunshine/Moonlight、Steam Link など）でつなぐ前に、解像度・リフレッシュレート・拡大縮小・HDR を一つずつ変えていた手間を一回にします。
+- **作成**: Display タブで「Capture current」を押すと、接続中の全ディスプレイの現在値がプリセットになります（最初は「Remote」）。名前、各ディスプレイの解像度・リフレッシュレート・拡大縮小（%）・HDR（Unchanged/On/Off）を選び直すと自動保存します。変えないディスプレイは Remove で外せます
+- **切り替え**: Display タブの Apply、トレイの「Display presets」、プリセットごとのホットキー（Hotkey 欄をクリックして `Ctrl+Alt+Shift+1` のように押す。Escape で解除。Settings で Hotkeys を有効にしたときに動作）
+- **元に戻す**: 「Restore previous」、トレイの「Restore previous display settings」、既定ホットキー `Ctrl` + `Alt` + `Shift` + `R`。適用前の値は `%APPDATA%/WindowSlu/display-restore.json` に残るので、再起動後も戻せます
+- **安全策**: 「Ask to keep the change」がオン（既定）のプリセットは、適用後に最前面の確認（Keep / Revert）を出し、15秒応答が無ければ元に戻します。新しい解像度で画面が見えなくなっても戻れます
+- **適用の順序と結果**: ディスプレイごとに「解像度とリフレッシュレート → HDR → 拡大縮小」の順に変え、Windows から値を読み戻して成功・失敗を通知と History に出します。指定したリフレッシュレートが無い場合は最も近い値を使い、その旨を Details に記録します。HDR 非対応のディスプレイや、その解像度で選べない拡大縮小は失敗として記録し、他の項目は続けます
+- **注意**: 拡大縮小の変更は Windows の非公開の仕組みを使います。この Windows で使えない場合は「this Windows version does not let WindowSlu change the scale.」と表示し、他の項目は適用します。ディスプレイは再起動後も同じモニターを指す識別子で照合し、プライマリ指定の項目はその時のプライマリに適用します
 
 #### グループ化機能
 - **自動グループ化**: 同じプロセス名のウィンドウが自動でグループ化されます
@@ -163,7 +174,7 @@ Windowsと.NET 10 SDKを使用します。
 
 ```powershell
 dotnet test WindowSlu.Tests/WindowSlu.Tests.csproj -c Release
-dotnet publish WindowSlu/WindowSlu.csproj -c Release -r win-x64 --self-contained false
+dotnet publish WindowSlu/WindowSlu.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
 ```
 
-配布CIは.NET 10 Desktop Runtimeが必要な構成です。単体配布用にランタイムを含める場合は `--self-contained true` を指定します。テストでは一時ディレクトリと専用ウィンドウを使い、利用者の設定や他アプリのウィンドウを変更しません。PRとmasterへのpushでビルド・テスト、バージョンタグでテスト・配布処理を実行します。
+配布（release.yml）と `scripts/Install-WindowSlu.ps1` は、.NET Runtime を含む単一の exe を作ります。テストでは一時ディレクトリ・専用ウィンドウ・メモリ上のディスプレイを使い、利用者の設定・他アプリのウィンドウ・実際のディスプレイ設定を変更しません（実ディスプレイは読み取りのみ）。CI（ci.yml）は PR、master、作業ブランチ（`worktree/**`・`claude/**`）への push でビルドとテストを実行し、バージョンタグでテストと配布処理を実行します。

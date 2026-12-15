@@ -1,6 +1,21 @@
 # WindowSluの起動と画面確認
 
-通常の入口はWindowsのスタートメニュー「WindowSlu」とデスクトップの「WindowSlu」。どちらも、このcheckoutの `WindowSlu/bin/Release/net10.0-windows/win-x64/publish/WindowSlu.exe` を開く。
+## v2.5.0 以降の入口（固定の場所へのインストール）
+
+通常の入口はWindowsのスタートメニュー「WindowSlu」（とデスクトップの「WindowSlu」）。v2.5.0 からは、どちらも `%LOCALAPPDATA%\Programs\WindowSlu\WindowSlu.exe` を開く。リポジトリ内の publish フォルダは入口にしない（ビルドし直すたびに古い exe とずれる原因だったため）。
+
+| 目的 | 入口 | 確認すること |
+|---|---|---|
+| 最新版を入れる・更新する | `scripts\Install-WindowSlu.ps1`（このcheckoutをビルド）、`-Source Release`（GitHub Releases の最新版） | 起動中の WindowSlu は `--exit` で正常終了してから置き換える。旧exeは `backup\<日時>\` へ退避、新exeのSHA256照合、設定（`%APPDATA%\WindowSlu`）の非変更をhashで確認、スタートメニュー（必ず）とデスクトップ（既にある場合か `-DesktopShortcut`）のリンクを読み戻して確認、`HKCU\...\Run` が別の場所を指していれば書き換え。結果は `install-receipt.json` |
+| アプリを開く | スタートメニュー／デスクトップのWindowSlu | About の先頭が `2.5.0 (commit xxxxxxx)` と配置先のパスであること。既に起動中なら、2回目の起動は起動中のウィンドウを前面に出すだけ |
+| CLIから同じ入口を開く | `scripts\Start-WindowSlu.ps1` | 配置先の exe を起動する。`-ShowPath` は起動先の確認のみ |
+| 旧スクリプト | `scripts\Update-LocalApp.ps1` | 案内を出して Install-WindowSlu.ps1 へ引き継ぐ（`-PublishDirectory` は検証済みpublishの配置に使える） |
+
+ディスプレイ プリセットの確認は、実際のディスプレイ設定が変わる。確認するときは「Ask to keep the change」をオンのまま使い、Revert／15秒の自動復帰と「Restore previous」で戻ることを先に確かめる。
+
+## 2026-11-04 時点の記録（v2.5.0 より前の入口）
+
+当時の入口はスタートメニュー／デスクトップのWindowSluで、このcheckoutの `WindowSlu/bin/Release/net10.0-windows/win-x64/publish/WindowSlu.exe` を開いていた。
 
 | 目的 | 入口 | 確認すること |
 |---|---|---|

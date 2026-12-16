@@ -19,11 +19,11 @@ public sealed class HotkeyServiceTests : IDisposable
         var platform = new FakePlatform();
         using var service = new HotkeyService(IntPtr.Zero, settings, null, platform);
         Assert.True(service.RegisterPresetHotkey("preset-1", "Ctrl+Alt+F1"));
-        Assert.Equal(7, platform.Active.Count);
+        Assert.Equal(8, platform.Active.Count);
 
         service.ReloadSettings();
 
-        Assert.Equal(7, platform.Active.Count);
+        Assert.Equal(8, platform.Active.Count);
         Assert.Contains(platform.Active.Values, key => key == (uint)KeyInterop.VirtualKeyFromKey(Key.F1));
         Assert.Empty(service.LastRegistrationErrors);
     }
@@ -66,13 +66,13 @@ public sealed class HotkeyServiceTests : IDisposable
         var platform = new FakePlatform();
         using var service = new HotkeyService(IntPtr.Zero, settings, null, platform);
         Assert.True(service.RegisterPresetHotkey("preset", "Ctrl+Alt+F5"));
-        Assert.Equal(7, platform.Active.Count);
+        Assert.Equal(8, platform.Active.Count);
 
         service.UnregisterPresetHotkey("preset");
-        Assert.Equal(6, platform.Active.Count);
+        Assert.Equal(7, platform.Active.Count);
         Assert.True(service.RegisterPresetHotkey("preset", "Ctrl+Alt+F5"));
         service.ReloadSettings();
-        Assert.Equal(7, platform.Active.Count);
+        Assert.Equal(8, platform.Active.Count);
     }
 
     [Fact]
@@ -105,6 +105,25 @@ public sealed class HotkeyServiceTests : IDisposable
         Assert.True(registered, string.Join(Environment.NewLine, service.LastRegistrationErrors));
         service.UnregisterPresetHotkey("native-smoke");
         Assert.Empty(service.LastRegistrationErrors);
+    }
+
+    [Fact]
+    public void DisplayPresetHotkeyReachesTheCallbackWithItsAction()
+    {
+        var settings = CreateSettings();
+        var platform = new FakePlatform();
+        var received = new List<HotkeySetting>();
+        using var service = new HotkeyService(IntPtr.Zero, settings, received.Add, platform);
+        Assert.True(service.RegisterPresetHotkey("display-1", "Ctrl+Alt+F6", HotkeyAction.ApplyDisplayPreset));
+        int id = platform.Active.Single(pair => pair.Value == (uint)KeyInterop.VirtualKeyFromKey(Key.F6)).Key;
+
+        service.HandleHotkeyMessage(id);
+
+        var setting = Assert.Single(received);
+        Assert.Equal(HotkeyAction.ApplyDisplayPreset, setting.Action);
+        Assert.Equal("display-1", setting.PresetId);
+        // The built-in "Restore previous display settings" row is registered with the defaults.
+        Assert.Contains(settings.Settings.HotkeySettings, row => row.Action == HotkeyAction.RestoreDisplaySettings && row.Keys == "Ctrl+Alt+Shift+R");
     }
 
     public void Dispose() => System.IO.Directory.Delete(_directory, true);

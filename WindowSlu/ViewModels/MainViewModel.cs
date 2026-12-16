@@ -261,8 +261,14 @@ namespace WindowSlu.ViewModels
             }
         }
 
-        public MainViewModel(SettingsService settingsService, WindowService windowService, MainWindow mainWindow, string? dataDirectory = null, bool enableSystemHooks = true)
+        /// <summary>Display tab: displays, display presets and their editor.</summary>
+        public DisplayViewModel Display { get; }
+
+        public MainViewModel(SettingsService settingsService, WindowService windowService, MainWindow mainWindow, string? dataDirectory = null, bool enableSystemHooks = true,
+            IDisplayPlatform? displayPlatform = null)
         {
+            // An isolated host never reads or changes the real displays unless a test supplies its own platform.
+            Display = new DisplayViewModel(displayPlatform ?? (enableSystemHooks ? new WindowsDisplayPlatform() : new NullDisplayPlatform()), dataDirectory);
             _settingsService = settingsService;
             WindowService = windowService;
             GroupingService = new GroupingService();

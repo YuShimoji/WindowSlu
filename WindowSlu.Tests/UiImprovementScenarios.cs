@@ -190,7 +190,7 @@ internal static class UiImprovementScenarios
             {
                 Directory.CreateDirectory(output);
                 for (int size = 0; size < 2; size++)
-                for (int tab = 0; tab < 5; tab++)
+                for (int tab = 0; tab < tabs.Items.Count; tab++)
                 {
                     window.Width = size == 0 ? 525 : 800; window.Height = 700; tabs.SelectedIndex = tab; Pump(window);
                     string name = ((TabItem)tabs.SelectedItem).Header.ToString()!;

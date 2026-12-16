@@ -9,6 +9,8 @@
     <SolidColorBrush x:Key="HighlightColor" Color="#0078D7"/>
     <SolidColorBrush x:Key="AccentHighlightColor" Color="#2693FF"/>
     <SolidColorBrush x:Key="ListBackgroundColor" Color="White"/>
+    <!-- Group header cards and the layout details panel (was undefined and drawn transparent before v2.5.0). -->
+    <SolidColorBrush x:Key="CardBackgroundColor" Color="#F5F5F5"/>
     <SolidColorBrush x:Key="ListItemColor" Color="#F0F0F0"/>
     <SolidColorBrush x:Key="ListItemSelectedColor" Color="#CCE8FF"/>
     <SolidColorBrush x:Key="TabBackgroundColor" Color="#E1E1E1"/>

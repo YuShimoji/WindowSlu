@@ -3,7 +3,9 @@ name: Build and Test WindowSlu
 on:
   pull_request:
   push:
-    branches: [master]
+    # Work branches too: the WPF app and its UI tests run only on Windows.
+    branches: [master, 'worktree/**', 'claude/**']
+  workflow_dispatch:
 
 permissions:
   contents: read

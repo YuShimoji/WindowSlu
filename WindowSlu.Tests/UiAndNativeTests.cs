@@ -190,6 +190,7 @@ public class UiAndNativeTests
                 InspectorUiScenarios.Run(app);
                 ResidentUiScenarios.Run(app);
                 ToggleClarityUiScenarios.Run(app);
+                DisplayUiScenarios.Run(app);
                 viewModel.Windows.Clear();
                 Invoke(window, "DeleteGroup_Click");
                 Assert.Empty(viewModel.WindowGroups);

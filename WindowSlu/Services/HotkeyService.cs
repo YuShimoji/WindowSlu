@@ -43,7 +43,8 @@ namespace WindowSlu.Services
             }
         }
 
-        public bool RegisterPresetHotkey(string presetId, string hotKeyString)
+        /// <param name="action">ApplyPreset for window presets, ApplyDisplayPreset for display presets (IDs are unique across both).</param>
+        public bool RegisterPresetHotkey(string presetId, string hotKeyString, HotkeyAction action = HotkeyAction.ApplyPreset)
         {
             EnsureNotDisposed();
             _lastRegistrationErrors.Clear();
@@ -55,13 +56,13 @@ namespace WindowSlu.Services
                 return true;
             }
 
-            var setting = ParseHotKeyString(hotKeyString, presetId);
+            var setting = ParseHotKeyString(hotKeyString, presetId, action);
             if (setting == null || setting.Key == Key.None)
                 return RecordFailure($"Preset '{presetId}' hotkey '{hotKeyString}' is invalid or has no key.");
             setting.IsEnabled = true;
 
             if (_presetHotkeys.TryGetValue(presetId, out var current) &&
-                current.Key == setting.Key && current.Modifiers == setting.Modifiers &&
+                current.Key == setting.Key && current.Modifiers == setting.Modifiers && current.Action == setting.Action &&
                 _registeredHotkeys.Values.Any(registered => ReferenceEquals(registered, current)))
                 return true;
 
@@ -88,9 +89,9 @@ namespace WindowSlu.Services
             if (id != 0) UnregisterRegistered(id, existing);
         }
 
-        private static HotkeySetting? ParseHotKeyString(string hotKeyString, string presetId)
+        private static HotkeySetting? ParseHotKeyString(string hotKeyString, string presetId, HotkeyAction action)
         {
-            var setting = new HotkeySetting { Action = HotkeyAction.ApplyPreset, PresetId = presetId, Modifiers = ModifierKeys.None, Key = Key.None };
+            var setting = new HotkeySetting { Action = action, PresetId = presetId, Modifiers = ModifierKeys.None, Key = Key.None };
             foreach (var part in hotKeyString.Split('+').Select(part => part.Trim()))
             {
                 var upper = part.ToUpperInvariant();

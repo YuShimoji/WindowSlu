@@ -1,6 +1,6 @@
 # WindowSlu 開発申し送り
 
-## 2026-12-16 行トグル（最前面・クリックスルー・連動ドラッグ）の見分けと「操作不能」防止（実装済み・Windows での検証待ち）
+## 2026-12-16 行トグル（最前面・クリックスルー・連動ドラッグ）の見分けと「操作不能」防止（master に統合済み）
 
 本人依頼: 行アイコンのオン・オフが見づらく、何の機能か分からないまま押して画面が操作不能のように見える（特に 👻・📌）のを防ぐ。包括的に確認。本人の選択: 単色アイコン＋オン時は塗り／確認ダイアログなし＋常時警告帯／透明度の下限10%。
 
@@ -14,9 +14,33 @@
 | 透明度0%の窓は見えないのにクリックを受け止め、最前面と組み合わさると画面の一部が操作不能 | `WindowService.MinOpacityPercent = 10`。`SetTransparency` で0〜9%を10%に丸める（全経路：プリセット・レイアウト・一括・ホイール・ホットキー）。行スライダーと各透明度入力の最小値も10。既に10%未満の窓は自動では変えない |
 
 - テスト追加: `ToggleClarityUiScenarios`（単色グリフとオフ表示、状態別の名前・ツールチップ、ホバーで背景を変えないこと、最前面の通知、クリックスルーの警告帯・行ラベル・Undo・外部変更の反映・一括解除・拒否時の失敗表示、インスペクタのチェックとバインド維持、透明度下限、Dark/Light のコントラスト）。`UiAndNativeTests` の実 HWND テストに 0%/5% → 10% を追加。描画は `WINDOWSLU_RELIABILITY_RENDER_DIR` 指定時に `*-Windows-toggles-*.png` を出力。
-- 検証状況: この作業はクラウドの Linux 環境で行い、`dotnet build -p:EnableWindowsTargeting=true` で本体・テストのビルド（XAML コンパイル含む）成功まで確認。**WPF のテスト実行と描画の目視は未実施**（Windows が必要）。CI（ci.yml）は PR 作成時に動く。
+- 検証状況: この作業はクラウドの Linux 環境で行い、`dotnet build -p:EnableWindowsTargeting=true` で本体・テストのビルド（XAML コンパイル含む）成功まで確認。WPF のテストは PR #2 の CI と、マージ後の master `f956424` の CI（run `49852252670`、87件成功）で確認した。描画の目視は未実施。
 - CI 失敗の修正（PR [#2](https://github.com/YuShimoji/WindowSlu/pull/2)、初回 run `49845227999`）: 87件中1件失敗（`ToggleClarityUiScenarios` の「クリックスルー ON の記録に Undo がある」）。テストがクリック後の `Pump`（ここで通知が確定する）の後にさらに `vm.CommitReport()` を呼び、同じ文面の Undo なし記録が最新として追加されていた。本体の不具合ではなく、テスト側の二重確定をやめた（`Pump` だけで確定させる）。
 - 未確認: 実機でのグリフの見え方（TouchPointer が「クリックスルー」として伝わるか）、警告帯の配置、Ctrl+ホイールで10%未満にならないこと。
+
+## 2026-12-15 v2.5.0：最新版の固定インストール・安定化・ディスプレイ プリセット（master に統合済み・実機確認待ち）
+
+本人依頼: 「状況整理しつつ、スタートアイコン等々に最新版が繋がること、安定化作業、ウィンドウの解像度・サイズ・HDR オン/オフなど Windows の画面設定のプリセットショートカット（リモートで画面を大きくするとき毎回一つずつ設定しているのを一発で済ませたい）」。計画時の本人回答: リモートは画面ストリーミング系、切替項目は解像度＋リフレッシュレート・拡大縮小%・HDR（モニター構成の切替は対象外）、呼び出しはホットキー＋トレイと WindowSlu の画面のボタン、最新版は固定の場所へインストール。作業ブランチ `worktree/gifted-clarke-sse770` に commit/push した（2026-12-17 に行トグルの変更と合わせて1コミットで master へ統合。本人の決定により、以後は PR を使わず、手元の全テスト後に master へ直接 push する。タグは付けていない）。
+
+着手時の状況整理:
+
+| 対象 | 状況 |
+|---|---|
+| 版 | v2.4.0 は master にマージ済み・Release 公開済み（Latest）。作業ブランチは master と同一 |
+| スタートアイコン | スタートメニュー／デスクトップのリンクはリポジトリ内の publish フォルダの exe を指し、最後の反映は 2026-11-04（commit 02172db、v2.4.0 ではない）。ビルドし直すたびに入口と実体がずれ、「Windows 起動時に開始」も起動したコピーのパスを登録するため別コピーとずれる |
+| 安定化 | 二重起動の防止が無く、旧リンクと新しい exe を両方起動するとホットキーが互いに Win32 1409 になる（未確認だった 1409 の有力な原因）。`CardBackgroundColor` が未定義、release.yml の `action-gh-release@v1` が古い、CI が作業ブランチの push で動かない |
+
+| 対象 | 状態 | 確認方法 |
+|---|---|---|
+| ディスプレイ プリセット | 新タブ Display（Layouts と Settings の間）。接続中のディスプレイの一覧（解像度@Hz・拡大縮小・HDR）、Capture current（最初は「Remote」）、ディスプレイごとの解像度・リフレッシュレート・拡大縮小・HDR（Unchanged/On/Off）の選択（自動保存）、Apply、Delete（Undo）、Restore previous。トレイに「Display presets」と「Restore previous display settings」、プリセットごとのホットキー（`HotkeyAction.ApplyDisplayPreset`）と既定ホットキー `RestoreDisplaySettings`（Ctrl+Alt+Shift+R）。適用は「解像度とHz → HDR → 拡大縮小」の順で、毎回 Windows から読み戻して成否を通知・History に出す。Hz が無ければ最も近い値（同差なら高い方）を使い記録。適用前の値を `display-restore.json` に保存し再起動後も戻せる。既に同じ値のプリセットを再適用しても戻り先は上書きしない。「Ask to keep the change」（既定オン）で最前面の Keep/Revert 確認を出し、15秒応答なし・閉じる・WindowSlu の終了で元に戻す | 単体テスト（フェイクのディスプレイ: 取得、適用順と読み戻し、再起動後の復元、適用済み、スケール失敗時に他項目は続行、HDR 非対応、解像度ごとのスケール、Hz の最寄り選択、モニター照合、未接続、再適用で戻り先を保持、保存・再読込・削除 Undo、編集欄の選択肢）、UI シナリオ（Display タブの一覧と Capture、編集の自動保存、Apply→Revert／タイムアウト／Keep、Restore ボタンとホットキー、失敗の表示、未回答の確認を新しい適用が置き換える、ホットキー割当て、削除 Undo、英語のみ、確認中に閉じると戻る）、読み取り専用のネイティブテスト（構造体サイズ、実ディスプレイの列挙が例外なく整合した値を返す） |
+| Windows API | `QueryDisplayConfig`／`DisplayConfigGetDeviceInfo` で GDI 名・表示名・モニターのデバイスパス（再起動後の照合用）、`EnumDisplaySettingsEx`／`ChangeDisplaySettingsEx`（`CDS_TEST` 後に `CDS_UPDATEREGISTRY`）、HDR は Windows 11 24H2 以降の型 15/16 を試し、無ければ 9/10。拡大縮小は非公開の型 -3/-4（推奨値からの段階）で、使えない Windows では「this Windows version does not let WindowSlu change the scale.」と記録して他項目を続ける | 構造体サイズをテストで固定。実際の変更は CI でも行っていない（下記の未確認） |
+| 最新版の固定インストール | `scripts/Install-WindowSlu.ps1`: このcheckoutを self-contained 単一 exe でビルド（`-Source Release` は最新 Release の zip）→ 起動中の WindowSlu へ新 exe の `--exit` で終了依頼（15秒待っても残れば中止、`-Force` で強制終了）→ `%LOCALAPPDATA%\Programs\WindowSlu` の旧 exe を `backup\<日時>` へ退避して配置（SHA256 照合、失敗時は戻す）→ スタートメニュー（必ず）とデスクトップ（既存か `-DesktopShortcut`）のリンクを作り読み戻し → `HKCU\...\Run` が別の場所を指していれば書き換え → 設定フォルダの hash 非変更を確認 → `install-receipt.json`。`Start-WindowSlu.ps1` は配置先を起動、`Update-LocalApp.ps1` は案内を出して Install に引き継ぐ。About に版・commit（`2.5.0 (commit xxxxxxx)`）と exe の場所を表示 | PowerShell 7.6 の構文解析で3本とも0件。Windows での実行は未確認 |
+| 安定化 | 単一起動: `Local\WindowSlu.SingleInstance` の Mutex と名前付きイベント（Show/Exit）。2回目の起動は既存のウィンドウを前面に出して終了、`--exit` は既存へ終了を依頼（設定を保存して終了）。テスト用ホストは取得しない。`CardBackgroundColor` を Dark/Light に定義。ci.yml に作業ブランチ（`worktree/**`・`claude/**`）の push と手動実行を追加。release.yml は self-contained 単一 exe と `action-gh-release@v2`。`<Version>` を 2.5.0 | 単一起動テスト（別スレッドから取得できない、解放後は取得できる、Show/Exit が届く、終了後は届かない）、引数の解析テスト |
+
+- 既定ホットキーが7行になったため、既存テストの件数・並び（Settings タブの位置 4、Display タブの位置 3）を更新した。`HotkeyAction` の新値は末尾に追加し、保存済みの番号の意味は変えていない。既存プロファイルには `RestoreDisplaySettings` の行をメモリ上で末尾に足すだけ。
+- 検証環境: この作業はクラウドの Linux 環境で行い、WPF の実行ができないため、ビルドは `dotnet build -p:EnableWindowsTargeting=true`（警告0）、テストは作業ブランチへの push で動く ci.yml（windows-latest、`dotnet test -c Release`）で確認した。実装の commit `79f7b08` の CI（run `49450010036`）で **110件成功**（失敗0、v2.4.0 時点の87件と新規23件）。この記録と Help タブの説明文を足した commit も同じ CI で確認する。
+- 未確認（本人の端末で必要）: `scripts\Install-WindowSlu.ps1` の実行（旧版が起動中なら先にトレイから Exit）とスタートメニューからの起動、About の版表示。実ディスプレイでの解像度・Hz・拡大縮小・HDR の切替と Revert／Restore previous、HDR 型 15/16 と 9/10 の実機差、非公開の拡大縮小 API が本人の Windows で動くこと、画面ストリーミング接続中（仮想ディスプレイを含む）のホットキー適用と確認小窓の見え方、Win32 1409 が単一起動で解消すること。
+- 次に本人が判断すること: 実機確認後の `v2.5.0` タグ・Release 公開。
 
 ## 2026-12-13 Phase 5：v2.4.0 リリース（PR #1 マージ、タグ、Release 公開まで完了）
 

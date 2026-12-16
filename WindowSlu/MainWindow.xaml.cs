@@ -173,6 +173,16 @@ namespace WindowSlu
 
         private void MainWindow_Closing(object? sender, CancelEventArgs e)
         {
+            // Save window position and size
+            var bounds = RestoreBounds;
+            if (!bounds.IsEmpty && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
+            {
+                _settingsService.Settings.WindowLeft = bounds.Left;
+                _settingsService.Settings.WindowTop = bounds.Top;
+                _settingsService.Settings.WindowWidth = bounds.Width;
+                _settingsService.Settings.WindowHeight = bounds.Height;
+            }
+
             if (!ShouldHideOnClose(_settingsService.Settings.CloseToTray, _exiting || Dispatcher.HasShutdownStarted, MyNotifyIcon != null)) return;
             e.Cancel = true;
             Hide();
@@ -434,16 +444,6 @@ namespace WindowSlu
             ClosePointerMenu();
             if (_pointerRegistered) UnregisterHotKey(_hwnd, PointerMenuId);
 
-            // Save window position and size
-            var bounds = RestoreBounds;
-            if (!bounds.IsEmpty && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
-            {
-                _settingsService.Settings.WindowLeft = bounds.Left;
-                _settingsService.Settings.WindowTop = bounds.Top;
-                _settingsService.Settings.WindowWidth = bounds.Width;
-                _settingsService.Settings.WindowHeight = bounds.Height;
-            }
-
             _themeService.ThemeChanged -= ThemeService_ThemeChanged;
             if (Application.Current != null) Application.Current.SessionEnding -= App_SessionEnding;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= SystemEvents_DisplaySettingsChanged;
@@ -488,23 +488,29 @@ namespace WindowSlu
             if (width < 400) width = 800;
             if (height < 300) height = 450;
 
-            // 画面の作業領域を取得
+            // Saved WPF coordinates can be negative on a secondary monitor. Prefer the
+            // work area with the largest overlap, including old oversized maximized frames.
+            var dpi = VisualTreeHelper.GetDpi(this);
+            var areas = _viewModel.WindowService.GetAllMonitors().Select(m => m.WorkArea)
+                .Where(a => a.Width > 0 && a.Height > 0)
+                .Select(a => new Rect(a.Left / dpi.DpiScaleX, a.Top / dpi.DpiScaleY,
+                    a.Width / dpi.DpiScaleX, a.Height / dpi.DpiScaleY));
+            var saved = new Rect(left, top, width, height);
             var workArea = SystemParameters.WorkArea;
-
-            // 位置の検証（画面内に収まるか確認）
-            bool isPositionValid =
-                left >= workArea.Left - 100 &&
-                left < workArea.Right - 100 &&
-                top >= workArea.Top - 50 &&
-                top < workArea.Bottom - 100;
-
-            if (!isPositionValid)
+            double overlap = 0;
+            foreach (var area in areas)
             {
-                // 画面外の場合は中央に配置
-                left = (workArea.Width - width) / 2 + workArea.Left;
-                top = (workArea.Height - height) / 2 + workArea.Top;
-                LoggingService.LogInfo($"Window position was off-screen. Resetting to center: ({left}, {top})");
+                var intersection = Rect.Intersect(saved, area);
+                if (intersection.IsEmpty || intersection.Width * intersection.Height <= overlap) continue;
+                overlap = intersection.Width * intersection.Height;
+                workArea = area;
             }
+            width = Math.Min(Math.Max(width, MinWidth), workArea.Width);
+            height = Math.Min(Math.Max(height, MinHeight), workArea.Height);
+            left = workArea.Left + (overlap == 0 ? (workArea.Width - width) / 2
+                : Math.Clamp(left - workArea.Left, 0, workArea.Width - width));
+            top = workArea.Top + (overlap == 0 ? (workArea.Height - height) / 2
+                : Math.Clamp(top - workArea.Top, 0, workArea.Height - height));
 
             this.Left = left;
             this.Top = top;

@@ -34,4 +34,14 @@
     <SolidColorBrush x:Key="InputSelectionForeground" Color="#10202A"/>
     <SolidColorBrush x:Key="ErrorForeground" Color="#B00020"/>
     <SolidColorBrush x:Key="SuccessForeground" Color="#1B6E1B"/>
+
+    <!-- Row toggles (always on top, click-through, linked drag): ON is a filled chip, OFF is an outline -->
+    <SolidColorBrush x:Key="ToggleOffBorder" Color="#8A8A8A"/>
+    <SolidColorBrush x:Key="ToggleOnBackground" Color="#005A9E"/>
+    <SolidColorBrush x:Key="ToggleOnForeground" Color="#FFFFFF"/>
+    <!-- Click-through warning: the window ignores clicks -->
+    <SolidColorBrush x:Key="WarningBackground" Color="#A34A00"/>
+    <SolidColorBrush x:Key="WarningForeground" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="WarningBorder" Color="#A34A00"/>
+    <SolidColorBrush x:Key="WarningText" Color="#8A3E00"/>
 </ResourceDictionary>

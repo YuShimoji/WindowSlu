@@ -29,6 +29,12 @@ public class UiAndNativeTests
             Assert.Equal(640, position.Width); Assert.Equal(480, position.Height);
             Assert.True(windows.SetTransparency(source.Handle, 80));
             Assert.InRange(windows.GetTransparency(source.Handle), 79, 81);
+            // An invisible window still takes clicks: 0–9% is raised to the 10% floor.
+            Assert.True(windows.SetTransparency(source.Handle, 0));
+            Assert.InRange(windows.GetTransparency(source.Handle), WindowService.MinOpacityPercent - 1, WindowService.MinOpacityPercent + 1);
+            Assert.True(windows.SetTransparency(source.Handle, 5));
+            Assert.InRange(windows.GetTransparency(source.Handle), WindowService.MinOpacityPercent - 1, WindowService.MinOpacityPercent + 1);
+            Assert.False(windows.SetTransparency(source.Handle, -1));
             Assert.True(windows.SetTransparency(source.Handle, 100));
             Assert.Equal(100, windows.GetTransparency(source.Handle));
             Assert.True(windows.SetWindowPosition(source.Handle, -32000, -32000, 100, 100));
@@ -183,6 +189,7 @@ public class UiAndNativeTests
                 ReliabilityUiScenarios.Run(app);
                 InspectorUiScenarios.Run(app);
                 ResidentUiScenarios.Run(app);
+                ToggleClarityUiScenarios.Run(app);
                 viewModel.Windows.Clear();
                 Invoke(window, "DeleteGroup_Click");
                 Assert.Empty(viewModel.WindowGroups);

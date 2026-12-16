@@ -91,7 +91,7 @@ namespace WindowSlu
 
                             const int step = 10;
                             int direction = e.Delta > 0 ? 1 : -1;
-                            int newOpacity = Math.Max(0, Math.Min(100, currentOpacity + direction * step));
+                            int newOpacity = Math.Max(WindowService.MinOpacityPercent, Math.Min(100, currentOpacity + direction * step));
 
                             if (newOpacity == currentOpacity)
                             {
@@ -229,26 +229,22 @@ namespace WindowSlu
                 case HotkeyAction.DecreaseOpacity:
                     {
                         int currentOpacity = _viewModel.WindowService.GetTransparency(foregroundWindow);
-                        int newOpacity = Math.Max(0, currentOpacity - parameter);
+                        int newOpacity = Math.Max(WindowService.MinOpacityPercent, currentOpacity - parameter);
                         SetTransparency(foregroundWindow, newOpacity);
-                        ShowTransparencyIndicator(newOpacity);
+                        ShowTransparencyIndicator(_viewModel.WindowService.GetTransparency(foregroundWindow));
                         break;
                     }
                 case HotkeyAction.SetOpacity:
                     {
                         SetTransparency(foregroundWindow, parameter);
-                        ShowTransparencyIndicator(parameter);
+                        ShowTransparencyIndicator(_viewModel.WindowService.GetTransparency(foregroundWindow));
                         break;
                     }
                 case HotkeyAction.ToggleTopMost:
-                    _viewModel.WindowService.ToggleTopMost(foregroundWindow);
-                    var topMostInfo = _viewModel.Windows.FirstOrDefault(w => w.Handle == foregroundWindow);
-                    if (topMostInfo != null) topMostInfo.IsTopMost = _viewModel.WindowService.IsTopMost(foregroundWindow);
+                    SetTopMostAndReport(foregroundWindow, !_viewModel.WindowService.IsTopMost(foregroundWindow));
                     break;
                 case HotkeyAction.ToggleClickThrough:
-                    _viewModel.WindowService.ToggleClickThrough(foregroundWindow);
-                    var clickThroughInfo = _viewModel.Windows.FirstOrDefault(w => w.Handle == foregroundWindow);
-                    if (clickThroughInfo != null) clickThroughInfo.IsClickThrough = _viewModel.WindowService.IsClickThrough(foregroundWindow);
+                    SetClickThroughAndReport(foregroundWindow, !_viewModel.WindowService.IsClickThrough(foregroundWindow));
                     break;
                 case HotkeyAction.SetAllTo80:
                     SetAllWindowsOpacity(80);
@@ -415,13 +411,6 @@ namespace WindowSlu
             finally { _readingWindowState = wasReading; }
         }
 
-        private void ToggleTopMost(IntPtr hWnd)
-        {
-            bool success = _viewModel.WindowService.ToggleTopMost(hWnd);
-            var window = _viewModel.Windows.FirstOrDefault(w => w.Handle == hWnd);
-            if (window != null) window.IsTopMost = _viewModel.WindowService.IsTopMost(hWnd);
-            if (!success) _viewModel.StatusText = "Could not change Always on Top.";
-        }
 
         /// <summary>
         /// ウィンドウ位置を復元し、画面外の場合は中央に配置する
@@ -643,22 +632,64 @@ namespace WindowSlu
                 ShowOperationResult("Cascade", _viewModel.PresetService.ApplyPreset(
                     new WindowPreset { EnableCascade = true }, new[] { group }));
         }
+        // Row icon and inspector check box share these. The control's own IsChecked is only a request:
+        // the binding shows the window's actual state again afterwards.
         private void PinButton_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is System.Windows.Controls.Primitives.ToggleButton toggleButton && toggleButton.DataContext is WindowInfo info)
+            if (sender is System.Windows.Controls.Primitives.ToggleButton toggle && toggle.DataContext is WindowInfo info)
             {
-                _viewModel.WindowService.ToggleTopMost(info.Handle);
-                info.IsTopMost = _viewModel.WindowService.IsTopMost(info.Handle);
+                SetTopMostAndReport(info.Handle, !_viewModel.WindowService.IsTopMost(info.Handle));
+                toggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, info.IsTopMost); // keeps the binding
             }
         }
         private void ClickThroughButton_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is System.Windows.Controls.Primitives.ToggleButton toggleButton && toggleButton.DataContext is WindowInfo info)
+            if (sender is System.Windows.Controls.Primitives.ToggleButton toggle && toggle.DataContext is WindowInfo info)
             {
-                _viewModel.WindowService.ToggleClickThrough(info.Handle);
-                info.IsClickThrough = _viewModel.WindowService.IsClickThrough(info.Handle);
+                SetClickThroughAndReport(info.Handle, !_viewModel.WindowService.IsClickThrough(info.Handle));
+                toggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, info.IsClickThrough); // keeps the binding
             }
         }
+
+        private string TitleOf(IntPtr hWnd, WindowInfo? info) => info != null ? $"'{info.Title}'" : "the front window";
+
+        /// <summary>Sets Always on Top to the requested state, shows the actual state and reports the result.</summary>
+        public bool SetTopMostAndReport(IntPtr hWnd, bool enabled)
+        {
+            bool ok = _viewModel.WindowService.SetTopMost(hWnd, enabled);
+            var info = _viewModel.Windows.FirstOrDefault(w => w.Handle == hWnd);
+            if (info != null) info.IsTopMost = _viewModel.WindowService.IsTopMost(hWnd);
+            _viewModel.StatusText = !ok
+                ? $"Could not turn Always on top {(enabled ? "on" : "off")} for {TitleOf(hWnd, info)}."
+                : enabled ? $"Always on top ON: {TitleOf(hWnd, info)} stays above other windows."
+                          : $"Always on top OFF: {TitleOf(hWnd, info)} is a normal window again.";
+            return ok;
+        }
+
+        /// <summary>
+        /// Sets click-through to the requested state and reports it. Turning it on says how to undo it and offers Undo,
+        /// because the window then ignores every click and can look frozen.
+        /// </summary>
+        public bool SetClickThroughAndReport(IntPtr hWnd, bool enabled)
+        {
+            bool ok = _viewModel.WindowService.SetClickThrough(hWnd, enabled);
+            var info = _viewModel.Windows.FirstOrDefault(w => w.Handle == hWnd);
+            if (info != null) info.IsClickThrough = _viewModel.WindowService.IsClickThrough(hWnd);
+            if (!ok)
+            {
+                _viewModel.StatusText = $"Could not turn click-through {(enabled ? "on" : "off")} for {TitleOf(hWnd, info)}.";
+                return false;
+            }
+            if (enabled)
+            {
+                _viewModel.StatusText = $"Click-through ON: {TitleOf(hWnd, info)} now ignores mouse clicks. Undo here, click its highlighted button again, or press Ctrl+Alt+Shift+Esc.";
+                _viewModel.OfferUndo(() => SetClickThroughAndReport(hWnd, false));
+            }
+            else _viewModel.StatusText = $"Click-through OFF: {TitleOf(hWnd, info)} can be clicked again.";
+            return true;
+        }
+
+        private void ReleaseAllClickThrough_Click(object sender, RoutedEventArgs e) => ReleaseAllClickThrough();
         private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_viewModel != null && !_readingWindowState && !_viewModel.IsReadingWindowState && sender is Slider slider && (slider.IsMouseCaptureWithin || slider.IsKeyboardFocusWithin) && slider.DataContext is WindowInfo info)

@@ -149,17 +149,23 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Icon ToggleButton Style -->
+        <!-- Row toggle: single-colour MDL2 glyph so the colour actually changes.
+             OFF = outline + muted glyph, ON = filled chip + white glyph. Hover only changes the outline,
+             so pointing at a button never looks like turning it on. -->
         <Style x:Key="IconToggleButtonStyle" TargetType="ToggleButton">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ToggleOffBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="Padding" Value="5"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="FontWeight" Value="Normal"/>
             <Setter Property="Foreground" Value="{DynamicResource MutedForegroundColor}"/>
-            <Setter Property="MinWidth" Value="28"/>
-            <Setter Property="MinHeight" Value="24"/>
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="ToolTipService.InitialShowDelay" Value="300"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="20000"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
@@ -167,82 +173,94 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="3"
-                                Padding="2">
+                                CornerRadius="4">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ListItemSelectedColor}"/>
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource HighlightColor}"/>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentHighlightColor}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
+                <!-- Order matters: later triggers win, so ON keeps its fill while hovered. -->
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource AccentHighlightColor}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentHighlightColor}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource ForegroundColor}"/>
                 </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ToggleOnBackground}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource ToggleOnBackground}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource ToggleOnForeground}"/>
+                </Trigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="IsChecked" Value="True"/>
+                        <Condition Property="IsMouseOver" Value="True"/>
+                    </MultiTrigger.Conditions>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentHighlightColor}"/>
+                </MultiTrigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Opacity" Value="0.5"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Pinned Toggle Button Style -->
+        <!-- Always on top: Pin glyph, Pinned glyph while on -->
         <Style x:Key="PinToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButtonStyle}">
-            <Setter Property="Content" Value="📌"/>
-            <Setter Property="FontFamily" Value="Segoe UI Emoji"/>
-            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundColor}"/>
-            <Setter Property="ToolTip" Value="Toggle Always on Top"/>
+            <Setter Property="Content" Value="&#xE718;"/>
+            <Setter Property="ToolTip" Value="Always on top: OFF. Click to keep this window above all other windows."/>
+            <Setter Property="AutomationProperties.Name" Value="Always on top (off)"/>
             <Style.Triggers>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
+                    <Setter Property="Content" Value="&#xE840;"/>
+                    <Setter Property="ToolTip" Value="Always on top: ON. This window stays above other windows. Click to release it."/>
+                    <Setter Property="AutomationProperties.Name" Value="Always on top (on)"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Click-Through Toggle Button Style -->
+        <!-- Click-through: while on, the window ignores the mouse, so ON is shown in the warning colour. -->
         <Style x:Key="ClickThroughToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButtonStyle}">
-            <Setter Property="Content" Value="👻"/>
-            <Setter Property="FontFamily" Value="Segoe UI Emoji"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundColor}"/>
-            <Setter Property="ToolTip" Value="Toggle Click-Through"/>
+            <Setter Property="Content" Value="&#xE7C9;"/>
+            <Setter Property="ToolTip" Value="Click-through: OFF. Click to let mouse clicks pass through this window to whatever is behind it. While on, you cannot click this window. To undo: click here again, use the warning bar above the list, the tray menu (Release all click-through), or Ctrl+Alt+Shift+Esc."/>
+            <Setter Property="AutomationProperties.Name" Value="Click-through (off)"/>
             <Style.Triggers>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
+                    <Setter Property="Background" Value="{DynamicResource WarningBackground}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource WarningBorder}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource WarningForeground}"/>
+                    <Setter Property="ToolTip" Value="Click-through: ON. This window ignores mouse clicks. Click here to make it clickable again."/>
+                    <Setter Property="AutomationProperties.Name" Value="Click-through (on)"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Linked Drag Toggle Button Style (for group header) -->
+        <!-- Linked drag (group header) -->
         <Style x:Key="LinkedDragToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButtonStyle}">
-            <Setter Property="Content" Value="🔗"/>
-            <Setter Property="FontFamily" Value="Segoe UI Emoji"/>
-            <Setter Property="FontSize" Value="14"/>
-            <Setter Property="ToolTip" Value="Enable Linked Drag for this group"/>
-            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundColor}"/>
+            <Setter Property="Content" Value="&#xE71B;"/>
+            <Setter Property="ToolTip" Value="Linked drag: OFF. Click so that moving one window of this group moves the others with it."/>
+            <Setter Property="AutomationProperties.Name" Value="Group linked drag (off)"/>
             <Style.Triggers>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
+                    <Setter Property="ToolTip" Value="Linked drag: ON. Moving one window of this group moves the others with it. Click to turn off."/>
+                    <Setter Property="AutomationProperties.Name" Value="Group linked drag (on)"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Linked Drag Toggle Button Style (for individual windows) -->
+        <!-- Linked drag (one window) -->
         <Style x:Key="WindowLinkedDragToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButtonStyle}">
-            <Setter Property="Content" Value="🔗"/>
-            <Setter Property="FontFamily" Value="Segoe UI Emoji"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="ToolTip" Value="Include in Linked Drag"/>
-            <Setter Property="Foreground" Value="{DynamicResource MutedForegroundColor}"/>
+            <Setter Property="Content" Value="&#xE71B;"/>
+            <Setter Property="ToolTip" Value="Linked drag: OFF for this window (it stays put). Click to move it together with its group when the group's linked drag is on."/>
+            <Setter Property="AutomationProperties.Name" Value="Include in linked drag (off)"/>
             <Style.Triggers>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="Foreground" Value="{DynamicResource AccentColor}"/>
+                    <Setter Property="ToolTip" Value="Linked drag: ON for this window. It moves with its group when the group's linked drag is on. Click to leave it out."/>
+                    <Setter Property="AutomationProperties.Name" Value="Include in linked drag (on)"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -349,7 +367,7 @@
         <!-- Compact per-row opacity slider: one short track and a 16×28 grip, so a window stays on one line. -->
         <Style x:Key="RowOpacitySliderStyle" TargetType="Slider">
             <Setter Property="MinHeight" Value="28"/>
-            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Minimum" Value="10"/>
             <Setter Property="Maximum" Value="100"/>
             <Setter Property="SmallChange" Value="1"/>
             <Setter Property="LargeChange" Value="10"/>
@@ -531,7 +549,7 @@
                                 <Button x:Name="ApplyOpacityButton" Click="SetAllTo80Percent_Click" Style="{StaticResource SettingsButtonStyle}" MinWidth="80" IsEnabled="{Binding CanApplyOpacity}" Content="{Binding BulkOpacityPercent}" ContentStringFormat="Apply {0}%" AutomationProperties.Name="Apply displayed opacity to described targets"/>
                                 <Button x:Name="ResetAllOpacityButton" Click="SetAllTo100Percent_Click" Style="{StaticResource SettingsButtonStyle}" Content="All 100%" ToolTip="{Binding ResetAllDescription}" AutomationProperties.Name="{Binding ResetAllDescription}"/>
                             </WrapPanel>
-                            <controls:IntegerEditor x:Name="BulkOpacityEditor" Label="Bulk opacity" IsSetting="True" IsDeferred="True" Value="{Binding BulkOpacityPercent, Mode=OneWay}" ValueRequested="BulkValueRequested" AutomationProperties.Name="Bulk opacity percent"/>
+                            <controls:IntegerEditor x:Name="BulkOpacityEditor" Label="Bulk opacity" IsSetting="True" Minimum="10" IsDeferred="True" Value="{Binding BulkOpacityPercent, Mode=OneWay}" ValueRequested="BulkValueRequested" AutomationProperties.Name="Bulk opacity percent"/>
                             <TextBlock Text="{Binding OpacityTargetDescription}" TextWrapping="Wrap" Margin="0,3,0,0"/>
                             <TextBlock Text="{Binding ResetAllDescription}" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" FontSize="11"/>
                         </StackPanel>
@@ -549,6 +567,29 @@
                             </Grid.RowDefinitions>
 
                             <DockPanel Grid.Row="0" Grid.Column="0">
+                                <!-- Stays visible while any listed window ignores clicks, so the way back is always one click away. -->
+                                <Border x:Name="ClickThroughWarningBar" DockPanel.Dock="Top" Margin="10,0,10,6" Padding="8,4" CornerRadius="4"
+                                        Background="{DynamicResource WarningBackground}" BorderBrush="{DynamicResource WarningBorder}" BorderThickness="1"
+                                        AutomationProperties.Name="Click-through warning">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasClickThroughWindows}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <DockPanel>
+                                        <Button x:Name="ReleaseAllClickThroughButton" DockPanel.Dock="Right" Content="Make all clickable" Click="ReleaseAllClickThrough_Click"
+                                                Style="{StaticResource SettingsButtonStyle}" Margin="8,0,0,0" MinHeight="26" VerticalAlignment="Center"
+                                                AutomationProperties.Name="Release all click-through"
+                                                ToolTip="Turn click-through off for every window in this list (same as the tray menu or Ctrl+Alt+Shift+Esc)."/>
+                                        <TextBlock x:Name="ClickThroughWarningText" Text="{Binding ClickThroughWarning}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource WarningForeground}"/>
+                                    </DockPanel>
+                                </Border>
                                 <!-- Quick jump: results appear only while searching; Enter selects the window in the tree. -->
                                 <StackPanel DockPanel.Dock="Top" Margin="10,0,10,6">
                                     <Grid>
@@ -662,9 +703,8 @@
                                                            VerticalAlignment="Center" Margin="8,0,6,0" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}"
                                                            AutomationProperties.Name="Group actual opacity"/>
                                                 <StackPanel Grid.Column="3" Orientation="Horizontal">
-                                                    <ToggleButton Style="{StaticResource LinkedDragToggleButtonStyle}"
-                                                                  AutomationProperties.Name="Enable group linked drag" IsChecked="{Binding LinkedDragEnabled, Mode=TwoWay}"
-                                                                  ToolTip="Enable Linked Drag for this group"/>
+                                                    <ToggleButton x:Name="GroupLinkedDragToggle" Style="{StaticResource LinkedDragToggleButtonStyle}"
+                                                                  IsChecked="{Binding LinkedDragEnabled, Mode=TwoWay}"/>
                                                     <Button Style="{StaticResource CascadeButtonStyle}"
                                                             AutomationProperties.Name="Cascade group" Click="CascadeButton_Click"
                                                             Tag="{Binding}"/>
@@ -686,15 +726,33 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <Image Source="{Binding Icon}" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="1" Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                            <DockPanel Grid.Column="1" LastChildFill="True" VerticalAlignment="Center">
+                                                <!-- Shown only while the window ignores clicks, so a "frozen" window explains itself. -->
+                                                <Border x:Name="RowClickThroughBadge" DockPanel.Dock="Right" Margin="6,0,0,0" Padding="4,0" CornerRadius="3" VerticalAlignment="Center"
+                                                        BorderBrush="{DynamicResource WarningBorder}" BorderThickness="1"
+                                                        ToolTip="This window ignores mouse clicks (click-through). Click the highlighted button on the right to make it clickable again.">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsClickThrough}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="ignores clicks" FontSize="10" Foreground="{DynamicResource WarningText}"/>
+                                                </Border>
+                                                <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                                            </DockPanel>
                                             <Slider x:Name="RowOpacitySlider" Grid.Column="2" Width="72" Margin="6,0,0,0" Style="{StaticResource RowOpacitySliderStyle}"
                                                     Value="{Binding Opacity, Mode=OneWay}" ValueChanged="OpacitySlider_ValueChanged"
                                                     AutomationProperties.Name="Quick opacity" ToolTip="Drag to change this window's opacity. Select the window for exact values."/>
                                             <TextBlock x:Name="RowOpacityText" Grid.Column="3" Text="{Binding Opacity, StringFormat={}{0}%}" Width="34" TextAlignment="Right"
                                                        VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,0,4,0"/>
-                                            <ToggleButton Grid.Column="4" Style="{StaticResource PinToggleButtonStyle}" IsChecked="{Binding IsTopMost, Mode=OneWay}" Click="PinButton_Click" AutomationProperties.Name="Toggle Always on Top" ToolTip="Toggle Always on Top"/>
-                                            <ToggleButton Grid.Column="5" Style="{StaticResource ClickThroughToggleButtonStyle}" IsChecked="{Binding IsClickThrough, Mode=OneWay}" Click="ClickThroughButton_Click" AutomationProperties.Name="Toggle Click-Through" ToolTip="Toggle Click-Through"/>
-                                            <ToggleButton Grid.Column="6" Style="{StaticResource WindowLinkedDragToggleButtonStyle}" IsChecked="{Binding IncludeInLinkedDrag, Mode=TwoWay}" AutomationProperties.Name="Include window in linked drag" ToolTip="Include in linked drag"/>
+                                            <ToggleButton x:Name="RowPinToggle" Grid.Column="4" Style="{StaticResource PinToggleButtonStyle}" IsChecked="{Binding IsTopMost, Mode=OneWay}" Click="PinButton_Click"/>
+                                            <ToggleButton x:Name="RowClickThroughToggle" Grid.Column="5" Style="{StaticResource ClickThroughToggleButtonStyle}" IsChecked="{Binding IsClickThrough, Mode=OneWay}" Click="ClickThroughButton_Click"/>
+                                            <ToggleButton x:Name="RowLinkedDragToggle" Grid.Column="6" Style="{StaticResource WindowLinkedDragToggleButtonStyle}" IsChecked="{Binding IncludeInLinkedDrag, Mode=TwoWay}"/>
                                         </Grid>
                                     </DataTemplate>
                                 </TreeView.Resources>
@@ -780,6 +838,8 @@
                                             <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}"
                                                        Text="• Drag the short slider in a row to change that window's opacity quickly."/>
                                             <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}"
+                                                       Text="• Icons at the right of a row: pin = always on top, pointer = click-through (the window ignores clicks), link = linked drag. A filled icon means ON; hover for details."/>
+                                            <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}"
                                                        Text="• Search above, then press Enter to jump to a window."/>
                                             <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}"
                                                        Text="• Drag a window onto a group header to move it into that group."/>
@@ -793,7 +853,18 @@
                                                     <Run Text="Process:"/> <Run Text="{Binding ProcessName, Mode=OneWay}"/>
                                                     <Run Text="  ·  Position:"/> <Run Text="{Binding Left, Mode=OneWay}"/><Run Text=","/> <Run Text="{Binding Top, Mode=OneWay}"/>
                                                 </TextBlock>
-                                                <controls:IntegerEditor Label="Opacity" Value="{Binding Opacity, Mode=OneWay}" Tag="Opacity" ValueRequested="WindowValueRequested" AutomationProperties.Name="Window opacity percent"/>
+                                                <!-- Same switches as the row icons, with words, for anyone unsure what an icon does. -->
+                                                <WrapPanel Margin="0,0,0,4">
+                                                    <CheckBox x:Name="InspectorTopMostCheck" Content="Always on top" IsChecked="{Binding IsTopMost, Mode=OneWay}" Click="PinButton_Click"
+                                                              Foreground="{DynamicResource ForegroundColor}" Margin="0,0,14,2" MinHeight="24" VerticalContentAlignment="Center"
+                                                              AutomationProperties.Name="Always on top"
+                                                              ToolTip="Keep this window above all other windows."/>
+                                                    <CheckBox x:Name="InspectorClickThroughCheck" Content="Click-through (ignores mouse clicks)" IsChecked="{Binding IsClickThrough, Mode=OneWay}" Click="ClickThroughButton_Click"
+                                                              Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,2" MinHeight="24" VerticalContentAlignment="Center"
+                                                              AutomationProperties.Name="Click-through"
+                                                              ToolTip="Mouse clicks pass through this window to whatever is behind it. While on, you cannot click this window; uncheck here to undo."/>
+                                                </WrapPanel>
+                                                <controls:IntegerEditor Label="Opacity" Minimum="10" Value="{Binding Opacity, Mode=OneWay}" Tag="Opacity" ValueRequested="WindowValueRequested" AutomationProperties.Name="Window opacity percent"/>
                                                 <controls:IntegerEditor Label="Width" Unit="px" Minimum="1" Maximum="16384" Value="{Binding Width, Mode=OneWay}" Tag="Width" ValueRequested="WindowValueRequested" AutomationProperties.Name="Window width"/>
                                                 <controls:IntegerEditor Label="Height" Unit="px" Minimum="1" Maximum="16384" Value="{Binding Height, Mode=OneWay}" Tag="Height" ValueRequested="WindowValueRequested" AutomationProperties.Name="Window height"/>
                                             </StackPanel>
@@ -805,7 +876,7 @@
                                                     <Button DockPanel.Dock="Right" Content="Reset 100%" Click="GroupResetOpacity_Click" Tag="{Binding}" Style="{StaticResource SettingsButtonStyle}" AutomationProperties.Name="Reset group opacity to 100 percent"/>
                                                     <TextBlock x:Name="GroupOpacitySummaryText" Text="{Binding OpacitySummary}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="11"/>
                                                 </DockPanel>
-                                                <controls:IntegerEditor Label="Set opacity" IsSetting="True" Value="{Binding OpacityTarget, Mode=OneWay}" ValueRequested="GroupValueRequested" AutomationProperties.Name="Group opacity percent"/>
+                                                <controls:IntegerEditor Label="Set opacity" IsSetting="True" Minimum="10" Value="{Binding OpacityTarget, Mode=OneWay}" ValueRequested="GroupValueRequested" AutomationProperties.Name="Group opacity percent"/>
                                                 <TextBlock x:Name="GroupSizeSummaryText" Text="{Binding SizeSummary}" TextWrapping="Wrap" FontSize="11" Margin="0,3,0,0"/>
                                                 <WrapPanel Margin="0,3,0,0">
                                                     <TextBlock Text="Size (px):" VerticalAlignment="Center" Foreground="{DynamicResource MutedForegroundColor}" FontSize="11" Margin="0,0,4,0"/>
@@ -954,7 +1025,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Opacity:" VerticalAlignment="Center" Foreground="{DynamicResource ForegroundColor}"/>
                                     <StackPanel Grid.Column="1">
-                                        <controls:IntegerEditor Label="Preset opacity" IsSetting="True" IsDeferred="True" Value="{Binding Opacity, Mode=OneWay, TargetNullValue=100}" ValueRequested="PresetValueRequested" AutomationProperties.Name="Preset opacity percent"/>
+                                        <controls:IntegerEditor Label="Preset opacity" IsSetting="True" Minimum="10" IsDeferred="True" Value="{Binding Opacity, Mode=OneWay, TargetNullValue=100}" ValueRequested="PresetValueRequested" AutomationProperties.Name="Preset opacity percent"/>
                                     </StackPanel>
                                 </Grid>
 
@@ -1234,11 +1305,14 @@
                             <TextBlock Text="• Hotkeys (default): Ctrl + Alt + Shift + Up / Down. Settings shows whether each hotkey is registered." TextWrapping="Wrap"/>
 
                             <TextBlock Text="■ Always on Top (pin)" FontWeight="Bold" Margin="0,10,0,5"/>
-                            <TextBlock Text="• Click 📌 on a window row to keep it above other windows. Click again to release it." TextWrapping="Wrap"/>
+                            <TextBlock Text="• Click the pin icon at the right of a window row (or tick Always on top in the inspector) to keep it above other windows. A filled icon means ON; click again to release it." TextWrapping="Wrap"/>
+                            <TextBlock Text="• Row icons, left to right: pin = always on top, pointer = click-through, link = linked drag. Outlined = OFF, filled = ON. Hover an icon to see its state and what it does." TextWrapping="Wrap"/>
                             <TextBlock Text="• Hotkey (default): Ctrl + Alt + Shift + T" TextWrapping="Wrap"/>
 
                             <TextBlock Text="■ Click-through" FontWeight="Bold" Margin="0,10,0,5"/>
-                            <TextBlock Text="• Click 👻 on a window row to let clicks pass through it. Hotkey (default): Ctrl + Alt + Shift + C. To undo it everywhere: tray menu → Release all click-through, or Ctrl + Alt + Shift + Esc" TextWrapping="Wrap"/>
+                            <TextBlock Text="• Click the pointer icon on a window row (or tick Click-through in the inspector) to let clicks pass through that window. While on, the window ignores the mouse: its icon turns orange, the row says &quot;ignores clicks&quot;, and a warning bar above the list shows a &quot;Make all clickable&quot; button." TextWrapping="Wrap"/>
+                            <TextBlock Text="• To undo: click the orange icon again, Undo in the notification, &quot;Make all clickable&quot;, tray menu → Release all click-through, or Ctrl + Alt + Shift + Esc. Hotkey to toggle (default): Ctrl + Alt + Shift + C." TextWrapping="Wrap"/>
+                            <TextBlock Text="• Opacity never goes below 10%, so a window cannot become invisible while still catching clicks." TextWrapping="Wrap"/>
 
                             <TextBlock Text="■ Groups, presets and layouts" FontWeight="Bold" Margin="0,10,0,5"/>
                             <TextBlock Text="• See Help for groups, split and cascade arrangement, presets, layouts and Undo." TextWrapping="Wrap"/>

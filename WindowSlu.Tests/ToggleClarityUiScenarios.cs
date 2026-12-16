@@ -64,7 +64,7 @@ internal static class ToggleClarityUiScenarios
             Assert.DoesNotContain(triggers.Single(t => t.Property == UIElement.IsMouseOverProperty).Setters.OfType<Setter>(), s => s.Property == Control.BackgroundProperty);
 
             // 2) Always on top: filled when ON, reported, and back to an outline when OFF.
-            Click(pin); vm.CommitReport();
+            Click(pin);
             Assert.Equal(native.IsTopMost(a.Handle), first.IsTopMost);
             if (first.IsTopMost) // the desktop may refuse the Z order; the result is then reported as a failure
             {
@@ -72,14 +72,14 @@ internal static class ToggleClarityUiScenarios
                 Assert.Same(window.FindResource("ToggleOnBackground"), pin.Background);
                 Assert.Contains("(on)", AutomationProperties.GetName(pin));
                 Assert.StartsWith("Always on top ON: 'Fixture overlay'", vm.History.Latest!.Message);
-                Click(pin); vm.CommitReport();
+                Click(pin);
                 Assert.False(first.IsTopMost); Assert.False(pin.IsChecked);
                 Assert.StartsWith("Always on top OFF", vm.History.Latest!.Message);
             }
             else Assert.True(vm.History.Latest!.IsFailure);
 
             // 3) Click-through ON: warning colour, row label, warning bar with the count, and an Undo that works.
-            Click(through); vm.CommitReport();
+            Click(through);
             Assert.True(native.IsClickThrough(a.Handle)); Assert.True(first.IsClickThrough);
             Assert.True(through.IsChecked);
             Assert.Same(window.FindResource("WarningBackground"), through.Background);
@@ -91,7 +91,7 @@ internal static class ToggleClarityUiScenarios
             Assert.StartsWith("Click-through ON: 'Fixture overlay' now ignores mouse clicks", record.Message);
             Assert.True(record.CanUndo); Assert.False(record.IsFailure);
             Assert.Equal(OperationHistory.LongToast, OperationHistory.ToastDuration(record));
-            Assert.True(record.RunUndo()); vm.CommitReport(); Pump(window);
+            Assert.True(record.RunUndo()); Pump(window);
             Assert.False(native.IsClickThrough(a.Handle)); Assert.False(first.IsClickThrough);
             Assert.False(through.IsChecked); Assert.False(badge.IsVisible); Assert.False(bar.IsVisible);
             Assert.StartsWith("Click-through OFF", vm.History.Latest!.Message);
@@ -102,14 +102,14 @@ internal static class ToggleClarityUiScenarios
             Wait(vm.RefreshWindowList(), window);
             Assert.Equal(2, vm.ClickThroughCount); Assert.True(bar.IsVisible);
             Assert.StartsWith("⚠ 2 windows ignore mouse clicks", ((TextBlock)window.FindName("ClickThroughWarningText")).Text);
-            ((Button)window.FindName("ReleaseAllClickThroughButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); vm.CommitReport(); Pump(window);
+            ((Button)window.FindName("ReleaseAllClickThroughButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(window);
             Assert.False(native.IsClickThrough(a.Handle)); Assert.False(native.IsClickThrough(b.Handle));
             Assert.Equal(0, vm.ClickThroughCount); Assert.False(bar.IsVisible);
             Assert.Equal("Release click-through: 2 succeeded, 0 failed, 0 unmatched, 0 ambiguous", vm.History.Latest!.Message);
 
             // 5) A refused change is a failure, and the icon keeps showing the actual (unchanged) state.
             native.RejectHandle = a.Handle;
-            Click(through); vm.CommitReport();
+            Click(through);
             Assert.False(first.IsClickThrough); Assert.False(through.IsChecked);
             Assert.True(vm.History.Latest!.IsFailure);
             Assert.StartsWith("Could not turn click-through on for 'Fixture overlay'", vm.History.Latest.Message);
@@ -119,9 +119,9 @@ internal static class ToggleClarityUiScenarios
             firstItem.IsSelected = true; Pump(window);
             var inspectorThrough = (CheckBox)window.FindName("InspectorClickThroughCheck");
             Assert.True(inspectorThrough.IsVisible); Assert.False(inspectorThrough.IsChecked);
-            Click(inspectorThrough); vm.CommitReport();
+            Click(inspectorThrough);
             Assert.True(first.IsClickThrough); Assert.True(inspectorThrough.IsChecked); Assert.True(through.IsChecked);
-            Click(inspectorThrough); vm.CommitReport();
+            Click(inspectorThrough);
             Assert.False(first.IsClickThrough); Assert.False(inspectorThrough.IsChecked);
             Assert.True(BindingOperations.IsDataBound(inspectorThrough, ToggleButton.IsCheckedProperty)); // the click did not break the binding
             Assert.True(BindingOperations.IsDataBound(through, ToggleButton.IsCheckedProperty));

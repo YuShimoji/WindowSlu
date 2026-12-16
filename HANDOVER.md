@@ -15,7 +15,8 @@
 
 - テスト追加: `ToggleClarityUiScenarios`（単色グリフとオフ表示、状態別の名前・ツールチップ、ホバーで背景を変えないこと、最前面の通知、クリックスルーの警告帯・行ラベル・Undo・外部変更の反映・一括解除・拒否時の失敗表示、インスペクタのチェックとバインド維持、透明度下限、Dark/Light のコントラスト）。`UiAndNativeTests` の実 HWND テストに 0%/5% → 10% を追加。描画は `WINDOWSLU_RELIABILITY_RENDER_DIR` 指定時に `*-Windows-toggles-*.png` を出力。
 - 検証状況: この作業はクラウドの Linux 環境で行い、`dotnet build -p:EnableWindowsTargeting=true` で本体・テストのビルド（XAML コンパイル含む）成功まで確認。**WPF のテスト実行と描画の目視は未実施**（Windows が必要）。CI（ci.yml）は PR 作成時に動く。
-- 未確認: テスト実行、実機でのグリフの見え方（TouchPointer が「クリックスルー」として伝わるか）、警告帯の配置、Ctrl+ホイールで10%未満にならないこと。
+- CI 失敗の修正（PR [#2](https://github.com/YuShimoji/WindowSlu/pull/2)、初回 run `49845227999`）: 87件中1件失敗（`ToggleClarityUiScenarios` の「クリックスルー ON の記録に Undo がある」）。テストがクリック後の `Pump`（ここで通知が確定する）の後にさらに `vm.CommitReport()` を呼び、同じ文面の Undo なし記録が最新として追加されていた。本体の不具合ではなく、テスト側の二重確定をやめた（`Pump` だけで確定させる）。
+- 未確認: 実機でのグリフの見え方（TouchPointer が「クリックスルー」として伝わるか）、警告帯の配置、Ctrl+ホイールで10%未満にならないこと。
 
 ## 2026-12-13 Phase 5：v2.4.0 リリース（PR #1 マージ、タグ、Release 公開まで完了）
 

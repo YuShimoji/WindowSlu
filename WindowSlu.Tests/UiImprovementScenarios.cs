@@ -38,23 +38,32 @@ internal static class UiImprovementScenarios
             vm.NotifySplitTargetChanged();
             window.Show(); Pump(window);
             var tabs = (TabControl)window.FindName("MainTabs");
-            var list = (ListView)window.FindName("AllWindowsListView");
+            var list = (TreeView)window.FindName("WindowTreeView");
+            ((Expander)window.FindName("BulkPanel")).IsExpanded = true;
+            void SelectFirst()
+            {
+                list.UpdateLayout();
+                var parent = (TreeViewItem?)list.ItemContainerGenerator.ContainerFromItem(group);
+                if (parent != null) { parent.IsExpanded = true; Pump(window); }
+                var row = (TreeViewItem)((ItemsControl?)parent ?? list).ItemContainerGenerator.ContainerFromItem(first);
+                row.IsSelected = false; row.IsSelected = true;
+            }
             var apply = (Button)window.FindName("ApplyOpacityButton");
             Assert.False(apply.IsEnabled); // no implicit all-windows fallback
             Invoke(window, "SetAllTo80Percent_Click");
             Assert.Equal(100, service.GetTransparency(a.Handle));
-            list.SelectedItem = first; Pump(window);
+            SelectFirst(); Pump(window);
             vm.BulkOpacityPercent = 37; apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.InRange(service.GetTransparency(a.Handle), 36, 38);
             Assert.Equal(100, service.GetTransparency(b.Handle)); Assert.Equal(100, service.GetTransparency(c.Handle));
             Assert.Contains(first.Title, vm.OpacityTargetDescription);
-            list.SelectedItem = null; vm.SelectedWindow = null; vm.SelectedGroup = group;
+            vm.SelectedWindow = null; vm.SelectedGroup = group;
             vm.BulkOpacityPercent = 63; apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.InRange(service.GetTransparency(a.Handle), 62, 64); Assert.InRange(service.GetTransparency(b.Handle), 62, 64);
             Assert.Equal(100, service.GetTransparency(c.Handle));
             vm.ApplyToAllWindows = true; vm.BulkOpacityPercent = 45; apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.All(service.Items, item => Assert.InRange(service.GetTransparency(item.Handle), 44, 46));
-            vm.ApplyToAllWindows = false; vm.SelectedGroup = null; list.SelectedItem = first;
+            vm.ApplyToAllWindows = false; vm.SelectedGroup = null; SelectFirst();
             ((Button)window.FindName("ResetAllOpacityButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.All(service.Items, item => Assert.Equal(100, service.GetTransparency(item.Handle)));
 
@@ -68,32 +77,23 @@ internal static class UiImprovementScenarios
 
             // Search -> existing controls, preserving search focus and selected row across refresh.
             var search = (TextBox)window.FindName("WindowFilterTextBox");
-            search.Text = "alpha"; search.Focus(); list.SelectedItem = null; list.SelectedItem = first; Pump(window);
-            Assert.True(group.IsExpanded); Assert.Same(first, list.SelectedItem); Assert.True(search.IsKeyboardFocusWithin);
-            var tree = (TreeView)window.FindName("WindowTreeView");
-            var parent = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group)!;
-            var row = (TreeViewItem)parent.ItemContainerGenerator.ContainerFromItem(first)!;
-            Assert.NotNull(row); Assert.True(row.IsVisible);
+            search.Text = "alpha"; search.Focus(); SelectFirst(); Pump(window);
+            Assert.Same(first, list.SelectedItem); Assert.True(search.IsKeyboardFocusWithin);
+            var tree = list;
+            Assert.Single(tree.Items.Cast<object>());
+            var row = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(first);
+            Assert.True(row.IsVisible);
             var thumb = Visuals<System.Windows.Controls.Primitives.Thumb>((Slider)((IntegerEditor)window.FindName("BulkOpacityEditor")).FindName("FineAdjustment")).First();
             Assert.True(thumb.ActualWidth >= 28 && thumb.ActualHeight >= 28);
             Assert.NotNull(thumb.InputHitTest(new Point(1, 1))); // transparent padding, outside the 14px visible grip
-            var expander = (System.Windows.Controls.Primitives.ToggleButton)parent.Template.FindName("Expander", parent);
-            Assert.True(expander.ActualWidth >= 26 && expander.ActualHeight >= 28);
-            Assert.NotNull(expander.InputHitTest(new Point(1, 1)));
-
-            var controlsViewport = Visuals<ScrollViewer>(tree).First();
-            Assert.True(controlsViewport.VerticalOffset > 0, "Search must scroll to a target below the initial viewport");
-            var rowBounds = row.TransformToAncestor(tree).TransformBounds(new Rect(row.RenderSize));
-            Assert.InRange(rowBounds.Top, -1, tree.ActualHeight);
-            // The row is one line; exact values are edited in the inspector, for the selected window only.
-            Assert.Empty(Visuals<IntegerEditor>(row));
+            ((Expander)window.FindName("BulkPanel")).IsExpanded = false;
+            ((Expander)window.FindName("SizePanel")).IsExpanded = true; Pump(window);
             var rowEditors = Visuals<IntegerEditor>((FrameworkElement)window.FindName("WindowInspectorPanel")).ToList();
             Assert.All(rowEditors, editor => Assert.Same(first, editor.DataContext));
-            Assert.True(rowEditors.Any(c => Equals(c.Tag, "Opacity")), string.Join("; ", rowEditors.Select(c => $"label={c.Label} tag={c.Tag}")));
-            var opacity = (Slider)rowEditors.Single(c => Equals(c.Tag, "Opacity")).FindName("FineAdjustment");
-            var opacityEditor = rowEditors.Single(c => Equals(c.Tag, "Opacity"));
-            ((TextBox)opacityEditor.FindName("NumberBox")).Text = "58";
-            ((Button)opacityEditor.FindName("SetButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(window);
+            Assert.DoesNotContain(rowEditors, editor => Equals(editor.Tag, "Opacity"));
+            var number = Visuals<TextBox>(row).Single(x => x.Name == "RowOpacityText");
+            number.Focus(); number.SetCurrentValue(TextBox.TextProperty, "58");
+            InspectorUiScenarios.PressKey(number, Key.Enter); Pump(window);
             Assert.InRange(service.GetTransparency(a.Handle), 57, 59); Assert.Equal(100, service.GetTransparency(b.Handle));
             var width = (Slider)rowEditors.Single(c => Equals(c.Tag, "Width")).FindName("FineAdjustment");
             var height = (Slider)rowEditors.Single(c => Equals(c.Tag, "Height")).FindName("FineAdjustment");
@@ -151,7 +151,7 @@ internal static class UiImprovementScenarios
 
             Invoke(window, "ApplyPreset_Click"); Assert.InRange(service.GetTransparency(a.Handle), 70, 72);
             Assert.Equal(100, service.GetTransparency(b.Handle)); // selection narrows the group filter
-            list.SelectedItem = null; vm.SelectedWindow = null; vm.SelectedGroup = null;
+            vm.SelectedWindow = null; vm.SelectedGroup = null;
             Assert.Contains("matches: 2", vm.PresetTargetDescription);
             Invoke(window, "ApplyPreset_Click"); Assert.InRange(service.GetTransparency(b.Handle), 70, 72); Assert.Equal(100, service.GetTransparency(c.Handle));
             preset.TargetProcessName = "missing"; Assert.Contains("matches: 0", vm.PresetTargetDescription);
@@ -184,7 +184,7 @@ internal static class UiImprovementScenarios
             Assert.Same(layout, ((ComboBox)window.FindName("LayoutComboBox")).SelectedItem);
 
             UiFollowupScenarios.Run(window, service, first, second, outside, group, app);
-            list.SelectedItem = first;
+            SelectFirst();
             string? output = Environment.GetEnvironmentVariable("WINDOWSLU_IMPROVEMENT_RENDER_DIR");
             if (output != null)
             {

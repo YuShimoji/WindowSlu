@@ -70,8 +70,7 @@ namespace WindowSlu.Services
                 {
                     var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
                     int wheelDelta = (short)((hookStruct.mouseData >> 16) & 0xFFFF);
-                    IntPtr child = WindowFromPoint(hookStruct.pt);
-                    IntPtr windowHandle = GetAncestor(child, 2); // GA_ROOT: match the managed top-level window list.
+                    IntPtr windowHandle = RootAt(hookStruct.pt);
                     var args = new GlobalMouseWheelEventArgs(windowHandle, wheelDelta);
                     GlobalMouseWheelEvent?.Invoke(this, args);
                     // Disabled or unmanaged targets always keep their own wheel behavior.
@@ -102,6 +101,14 @@ namespace WindowSlu.Services
 
         [DllImport("user32.dll")]
         static extern IntPtr WindowFromPoint(POINT Point);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out POINT point);
+
+        private static IntPtr RootAt(POINT point) => GetAncestor(WindowFromPoint(point), 2);
+
+        public static IntPtr WindowUnderPointer() =>
+            GetCursorPos(out var point) ? RootAt(point) : IntPtr.Zero;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT 
@@ -157,4 +164,4 @@ namespace WindowSlu.Services
             Handled = false;
         }
     }
-} 
+}

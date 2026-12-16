@@ -115,26 +115,18 @@ internal static class ToggleClarityUiScenarios
             Assert.StartsWith("Could not turn click-through on for 'Fixture overlay'", vm.History.Latest.Message);
             native.RejectHandle = IntPtr.Zero;
 
-            // 6) The inspector offers the same switches with words, sharing the handlers.
             firstItem.IsSelected = true; Pump(window);
-            var inspectorThrough = (CheckBox)window.FindName("InspectorClickThroughCheck");
-            Assert.True(inspectorThrough.IsVisible); Assert.False(inspectorThrough.IsChecked);
-            Click(inspectorThrough);
-            Assert.True(first.IsClickThrough); Assert.True(inspectorThrough.IsChecked); Assert.True(through.IsChecked);
-            Click(inspectorThrough);
-            Assert.False(first.IsClickThrough); Assert.False(inspectorThrough.IsChecked);
-            Assert.True(BindingOperations.IsDataBound(inspectorThrough, ToggleButton.IsCheckedProperty)); // the click did not break the binding
+            Assert.Null(window.FindName("InspectorClickThroughCheck"));
             Assert.True(BindingOperations.IsDataBound(through, ToggleButton.IsCheckedProperty));
 
             // 7) Opacity cannot go below 10%: row slider, inspector editor and the decrease hotkey.
             var rowSlider = Named<Slider>(firstItem, "RowOpacitySlider");
             Assert.Equal(WindowService.MinOpacityPercent, rowSlider.Minimum);
-            var opacityEditor = Visuals<WindowSlu.Controls.IntegerEditor>((DependencyObject)window.FindName("WindowInspectorPanel")).Single(x => Equals(x.Tag, "Opacity"));
-            Assert.Equal(WindowService.MinOpacityPercent, opacityEditor.Minimum);
-            ((TextBox)opacityEditor.FindName("NumberBox")).Text = "0";
-            ((Button)opacityEditor.FindName("SetButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); Pump(window);
-            Assert.Equal(100, native.GetTransparency(a.Handle)); // refused by the editor, nothing applied
-            Assert.True(((TextBlock)opacityEditor.FindName("ErrorCaption")).IsVisible);
+            var entry = Named<TextBox>(firstItem, "RowOpacityText");
+            entry.Focus(); entry.SetCurrentValue(TextBox.TextProperty, "0");
+            InspectorUiScenarios.PressKey(entry, System.Windows.Input.Key.Enter); Pump(window);
+            Assert.Equal(100, native.GetTransparency(a.Handle));
+            Assert.Equal("100", entry.Text);
             Assert.True(rowSlider.Focus());
             for (int i = 0; i < 12; i++) Slider.DecreaseLarge.Execute(null, rowSlider);
             Pump(window);

@@ -101,6 +101,7 @@ namespace WindowSlu.Models
         /// グループ内のウィンドウ数を取得
         /// </summary>
         public int WindowCount => Windows.Count;
+        public bool IsSingleAppWindow => Type == GroupType.AutoByProcess && Windows.Count == 1;
 
         /// <summary>
         /// 表示用のグループヘッダーテキスト
@@ -170,6 +171,8 @@ namespace WindowSlu.Models
             {
                 ObserveOpacity();
                 OnPropertyChanged(nameof(WindowCount));
+                OnPropertyChanged(nameof(IsSingleAppWindow));
+                if (IsSingleAppWindow) IsExpanded = true;
                 OnPropertyChanged(nameof(DisplayHeader));
 
                 // 先頭ウィンドウからアイコンを取得

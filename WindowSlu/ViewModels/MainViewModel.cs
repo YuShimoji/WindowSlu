@@ -93,7 +93,7 @@ namespace WindowSlu.ViewModels
             get
             {
                 int count = _filteredWindows.Count;
-                return count == 0 ? "No matching windows." : $"{count} match{(count == 1 ? "" : "es")} · Enter selects in the tree · ↓ moves to results";
+                return count == 0 ? "No matching windows." : $"{count} match{(count == 1 ? "" : "es")} · Enter to select";
             }
         }
 
@@ -375,6 +375,7 @@ namespace WindowSlu.ViewModels
                     try
                     {
                         var newHandles = new HashSet<IntPtr>(newWindows.Select(w => w.Handle));
+                        bool filterChanged = false;
 
                         foreach (var window in newWindows)
                         {
@@ -389,7 +390,9 @@ namespace WindowSlu.ViewModels
                             }
                             else
                             {
+                                bool matched = MatchesFilter(existing);
                                 existing.Title = window.Title;
+                                filterChanged |= matched != MatchesFilter(existing);
                                 existing.Opacity = WindowService.GetTransparency(window.Handle);
                                 bool isActuallyTopMost = WindowService.IsTopMost(window.Handle);
                                 if (existing.IsTopMost != isActuallyTopMost)
@@ -425,7 +428,7 @@ namespace WindowSlu.ViewModels
                         // グループ化を更新
                         GroupingService.UpdateGroups(Windows);
                         OnPropertyChanged(nameof(WindowGroups));
-                        if (IsSearching) _filteredWindows.Refresh(); // titles may have changed
+                        if (filterChanged) _filteredWindows.Refresh();
                         OnPropertyChanged(nameof(SearchResultSummary));
                         NotifyInspectorChanged();
                         NotifySplitTargetChanged();

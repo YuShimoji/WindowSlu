@@ -21,7 +21,11 @@ internal static class UiFollowupScenarios
     {
         var vm = (MainViewModel)window.DataContext;
         var tabs = (TabControl)window.FindName("MainTabs"); tabs.SelectedIndex = 0;
-        var list = (ListView)window.FindName("AllWindowsListView"); list.SelectedItem = first; Pump(window);
+        var list = (TreeView)window.FindName("WindowTreeView");
+        vm.WindowFilterText = "alpha"; Pump(window);
+        var item = (TreeViewItem)list.ItemContainerGenerator.ContainerFromItem(first);
+        item.IsSelected = false; item.IsSelected = true;
+        ((Expander)window.FindName("SizePanel")).IsExpanded = true; Pump(window);
         var width = Visuals<IntegerEditor>(window).Single(c => ReferenceEquals(c.DataContext, first) && Equals(c.Tag, "Width"));
         var text = (TextBox)width.FindName("NumberBox");
         var set = (Button)width.FindName("SetButton");
@@ -70,8 +74,10 @@ internal static class UiFollowupScenarios
         Assert.Equal(afterDrag.ToString(), text.Text);
         Assert.Equal(untouched, native.GetWindowPosition(second.Handle).Width);
 
-        var opacity = Visuals<IntegerEditor>(window).Single(c => ReferenceEquals(c.DataContext, first) && Equals(c.Tag, "Opacity"));
-        Common(opacity, 80); Assert.InRange(native.GetTransparency(first.Handle), 79, 81);
+        var opacity = Visuals<TextBox>(item).Single(x => x.Name == "RowOpacityText");
+        opacity.Focus(); opacity.SetCurrentValue(TextBox.TextProperty, "80");
+        InspectorUiScenarios.PressKey(opacity, Key.Enter); Pump(window);
+        Assert.InRange(native.GetTransparency(first.Handle), 79, 81);
         Assert.Contains("mixed", group.OpacitySummary);
         int outsideOpacity = native.GetTransparency(outsider.Handle);
         // Group settings are in the inspector while the group is the selection.
@@ -136,16 +142,16 @@ internal static class UiFollowupScenarios
         foreach (int size in new[] { 525, 800 })
         {
             window.Width = size; window.Height = 850; Pump(window);
-            list.SelectedItem = null; list.SelectedItem = first; Pump(window);
+            item.IsSelected = false; item.IsSelected = true; Pump(window);
             Capture((FrameworkElement)window.Content, Path.Combine(directory, $"{size}-Windows-fixture.png"));
             window.Height = 700; Pump(window);
-            list.SelectedItem = null; list.SelectedItem = first; Pump(window);
+            item.IsSelected = false; item.IsSelected = true; Pump(window);
             Capture((FrameworkElement)window.Content, Path.Combine(directory, $"{size}x700-Windows-fixture.png"));
             foreach (var editor in Visuals<IntegerEditor>(window).Where(c => ReferenceEquals(c.DataContext, first)).ToList())
             {
                 // Exact inputs are in the inspector, which scrolls on its own below or beside the tree.
                 var number = (TextBox)editor.FindName("NumberBox"); Assert.True(number.Focus()); Pump(window);
-                var viewport = (ScrollViewer)window.FindName("InspectorScroll");
+                var viewport = Visuals<ScrollViewer>(list).First();
                 var bounds = number.TransformToAncestor(viewport).TransformBounds(new Rect(number.RenderSize));
                 Assert.True(bounds.Top >= -1 && bounds.Bottom <= viewport.ActualHeight + 1, $"Exact input {editor.Label} must be fully reachable at 700px height: {bounds}, viewport {viewport.ActualHeight}.");
             }

@@ -49,6 +49,11 @@ namespace WindowSlu
             _enableSystemHooks = enableSystemHooks;
             LoggingService.LogInfo("MainWindow constructor called.");
             InitializeComponent();
+            ToolTipOpening += (_, args) =>
+            {
+                if (args.OriginalSource is FrameworkElement source)
+                    ToolTipService.SetShowDuration(source, 2200);
+            };
             InitializeIndicatorTimer();
 
             var windowService = windowServiceOverride ?? new WindowService();
@@ -330,6 +335,7 @@ namespace WindowSlu
                 RegisterAllPresetHotkeys();
             }
 
+            ConfigurePointerMenu();
             // Add a hook to receive window messages
             if (PresentationSource.FromVisual(this) is HwndSource source)
             {
@@ -425,12 +431,18 @@ namespace WindowSlu
             LoggingService.LogInfo("Main window closing. Disposing resources.");
             _hotkeyService?.Dispose();
             _globalMouseHookService?.Dispose();
+            ClosePointerMenu();
+            if (_pointerRegistered) UnregisterHotKey(_hwnd, PointerMenuId);
 
             // Save window position and size
-            if (double.IsFinite(this.Left)) _settingsService.Settings.WindowLeft = this.Left;
-            if (double.IsFinite(this.Top)) _settingsService.Settings.WindowTop = this.Top;
-            if (double.IsFinite(this.Width)) _settingsService.Settings.WindowWidth = this.Width;
-            if (double.IsFinite(this.Height)) _settingsService.Settings.WindowHeight = this.Height;
+            var bounds = RestoreBounds;
+            if (!bounds.IsEmpty && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
+            {
+                _settingsService.Settings.WindowLeft = bounds.Left;
+                _settingsService.Settings.WindowTop = bounds.Top;
+                _settingsService.Settings.WindowWidth = bounds.Width;
+                _settingsService.Settings.WindowHeight = bounds.Height;
+            }
 
             _themeService.ThemeChanged -= ThemeService_ThemeChanged;
             if (Application.Current != null) Application.Current.SessionEnding -= App_SessionEnding;
@@ -503,100 +515,72 @@ namespace WindowSlu
         }
 
         // --- Event Handlers ---
-        private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (e.LeftButton == MouseButtonState.Pressed) DragMove(); }
-        private void MinimizeButton_Click(object sender, RoutedEventArgs e) { WindowState = WindowState.Minimized; }
-        private void MaximizeButton_Click(object sender, RoutedEventArgs e) { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; }
-        private void CloseButton_Click(object sender, RoutedEventArgs e) { Close(); }
-        private void WindowListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            // Losing the list selection (the tree took over, or the results were refreshed) keeps the current target.
-            if ((sender as ListView)?.SelectedItem is not WindowInfo info) return;
-            _selectedWindowInfo = info;
-            _viewModel.SelectedWindow = info;
-            ClearTreeSelection(WindowTreeView);
-            _viewModel.SelectedGroup = null;
-            RevealWindowControls(info);
-        }
-
-        // --- Search (quick jump) ---
         private void WindowFilterTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Enter)
+            if (e.Key is Key.Enter or Key.Down && _viewModel.IsSearching)
             {
-                var target = AllWindowsListView.SelectedItem as WindowInfo ?? _viewModel.FilteredWindows.Cast<WindowInfo>().FirstOrDefault();
-                if (target == null || !SelectWindowInTree(target, focus: true))
-                    _viewModel.StatusText = _viewModel.IsSearching ? "No matching window to select." : "Type part of a window title or process name first.";
+                if (_viewModel.FilteredWindows.Cast<WindowInfo>().FirstOrDefault() is { } item)
+                    SelectWindowInTree(item, true);
                 e.Handled = true;
             }
-            else if (e.Key == Key.Down && _viewModel.IsSearching && AllWindowsListView.Items.Count > 0)
-            {
-                if (AllWindowsListView.SelectedIndex < 0) AllWindowsListView.SelectedIndex = 0;
-                AllWindowsListView.UpdateLayout();
-                (AllWindowsListView.ItemContainerGenerator.ContainerFromIndex(AllWindowsListView.SelectedIndex) as ListViewItem)?.Focus();
-                e.Handled = true;
-            }
-            else if (e.Key == Key.Escape && WindowFilterTextBox.Text.Length > 0)
-            {
-                WindowFilterTextBox.Clear();
-                e.Handled = true;
-            }
+            else if (e.Key == Key.Escape) { WindowFilterTextBox.Clear(); e.Handled = true; }
         }
 
-        private void AllWindowsListView_PreviewKeyDown(object sender, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter && AllWindowsListView.SelectedItem is WindowInfo info) { SelectWindowInTree(info, focus: true); e.Handled = true; }
-            else if (e.Key == Key.Up && AllWindowsListView.SelectedIndex <= 0) { WindowFilterTextBox.Focus(); e.Handled = true; }
-        }
-
-        private void AllWindowsListView_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        {
-            if (AllWindowsListView.SelectedItem is WindowInfo info) SelectWindowInTree(info, focus: true);
-        }
-
-        /// <summary>Selects the window's row in the tree (expanding its group), so the inspector shows it.</summary>
         internal bool SelectWindowInTree(WindowInfo info, bool focus)
         {
-            var group = _viewModel.WindowGroups.FirstOrDefault(g => g.Windows.Any(w => w.Handle == info.Handle));
-            if (group == null) return false;
-            var item = group.Windows.First(w => w.Handle == info.Handle);
-            group.IsExpanded = true;
             WindowTreeView.UpdateLayout();
-            if (WindowTreeView.ItemContainerGenerator.ContainerFromItem(group) is not TreeViewItem parent) return false;
-            parent.IsExpanded = true; parent.UpdateLayout();
-            if (parent.ItemContainerGenerator.ContainerFromItem(item) is not TreeViewItem row) return false;
+            ItemsControl parent = WindowTreeView;
+            if (!_viewModel.IsSearching)
+            {
+                var group = _viewModel.WindowGroups.FirstOrDefault(g => g.Windows.Contains(info));
+                if (group == null || WindowTreeView.ItemContainerGenerator.ContainerFromItem(group) is not TreeViewItem header)
+                    return false;
+                header.IsExpanded = true;
+                header.UpdateLayout();
+                parent = header;
+            }
+            if (parent.ItemContainerGenerator.ContainerFromItem(info) is not TreeViewItem row) return false;
             row.IsSelected = true;
             row.BringIntoView();
             if (focus) row.Focus();
             return true;
         }
 
-        // --- Inspector placement ---
-        /// <summary>From this width of the Windows tab body the inspector sits to the right of the tree instead of below it.</summary>
-        public const double SideInspectorMinWidth = 760;
-        public const double SideInspectorWidth = 370;
-        /// <summary>Default inspector height below the tree; the splitter changes it and the last height is kept.</summary>
-        public const double BottomInspectorHeight = 180;
-        private double _bottomInspectorHeight = BottomInspectorHeight;
-        public bool IsInspectorBeside => Grid.GetColumn(InspectorPanel) == 1;
-
-        private void WindowsBody_SizeChanged(object sender, SizeChangedEventArgs e) => PlaceInspector(e.NewSize.Width);
-
-        private void PlaceInspector(double width)
+        private void RowSelected(object sender, RoutedEventArgs e)
         {
-            bool beside = width >= SideInspectorMinWidth;
-            if (beside == IsInspectorBeside && InspectorColumn.Width.Value == (beside ? SideInspectorWidth : 0)) return;
-            if (beside && InspectorRow.ActualHeight > 0) _bottomInspectorHeight = InspectorRow.ActualHeight;
-            Grid.SetRow(InspectorPanel, beside ? 0 : 2);
-            Grid.SetRowSpan(InspectorPanel, beside ? 3 : 1);
-            Grid.SetColumn(InspectorPanel, beside ? 1 : 0);
-            InspectorColumn.Width = new GridLength(beside ? SideInspectorWidth : 0);
-            InspectorSplitter.Visibility = beside ? Visibility.Collapsed : Visibility.Visible;
-            InspectorRow.MinHeight = beside ? 0 : 80;
-            InspectorRow.Height = new GridLength(beside ? 0 : _bottomInspectorHeight);
-            InspectorPanel.Margin = beside ? new Thickness(0, 0, 10, 0) : new Thickness(10, 4, 10, 0);
-            InspectorPanel.Padding = beside ? new Thickness(10, 0, 0, 0) : new Thickness(0, 4, 0, 0);
-            InspectorPanel.SetResourceReference(Border.BorderBrushProperty, "BorderColor");
-            InspectorPanel.BorderThickness = beside ? new Thickness(1, 0, 0, 0) : new Thickness(0);
+            if (e.OriginalSource is not TreeViewItem row) return;
+            row.ApplyTemplate();
+            if (row.Template.FindName("InlineHost", row) is not Grid host) return;
+            ((Grid)InspectorPanel.Parent).Children.Remove(InspectorPanel);
+            host.Children.Add(InspectorPanel);
+            InspectorPanel.DataContext = _viewModel;
+        }
+
+        private void RowUnselected(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource is not TreeViewItem row || InspectorPanel.Parent is not Grid host ||
+                host.TemplatedParent != row) return;
+            host.Children.Remove(InspectorPanel);
+            Parking.Children.Add(InspectorPanel);
+        }
+
+        private void OpacityFocus(object sender, KeyboardFocusChangedEventArgs e) => ((TextBox)sender).SelectAll();
+
+        private void OpacityLostFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+            ((TextBox)sender).GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+
+        private void OpacityKey(object sender, KeyEventArgs e)
+        {
+            if (sender is not TextBox { DataContext: WindowInfo info } box || e.Key is not (Key.Enter or Key.Escape)) return;
+            if (e.Key == Key.Enter)
+            {
+                if (int.TryParse(box.Text, out int value) && value is >= WindowService.MinOpacityPercent and <= 100)
+                    SetTransparency(info.Handle, value);
+                else _viewModel.StatusText = "Enter opacity from 10 to 100%.";
+            }
+            box.GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+            box.SelectAll();
+            e.Handled = true;
         }
 
         // --- Toast and operation history ---
@@ -616,7 +600,11 @@ namespace WindowSlu
 
         private void WindowTreeView_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
         {
-            if (e.NewValue != null) AllWindowsListView.SelectedItem = null;
+            if (e.NewValue == null)
+            {
+                _viewModel.SelectedGroup = null;
+                _viewModel.SelectedWindow = null;
+            }
             if (e.NewValue is WindowInfo windowInfo)
             {
                 _selectedWindowInfo = windowInfo;
@@ -630,34 +618,6 @@ namespace WindowSlu
                 _viewModel.SelectedGroup = group;
                 GroupNameTextBox.Text = group.Name;
             }
-        }
-
-        // Reveal without selecting/focusing: retain search text, list selection and keyboard focus.
-        private void RevealWindowControls(WindowInfo info)
-        {
-            var group = _viewModel.WindowGroups.FirstOrDefault(g => g.Windows.Any(w => w.Handle == info.Handle));
-            if (group == null) return;
-            group.IsExpanded = true;
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-            {
-                if (_viewModel.SelectedWindow?.Handle != info.Handle) return;
-                WindowTreeView.UpdateLayout();
-                if (WindowTreeView.ItemContainerGenerator.ContainerFromItem(group) is TreeViewItem parent)
-                {
-                    parent.IsExpanded = true; parent.UpdateLayout();
-                    if (parent.ItemContainerGenerator.ContainerFromItem(info) is TreeViewItem row) row.BringIntoView(new Rect(0, 0, row.ActualWidth, Math.Min(row.ActualHeight, 100)));
-                }
-            }));
-        }
-
-        private static void ClearTreeSelection(ItemsControl parent)
-        {
-            foreach (var item in parent.Items)
-                if (parent.ItemContainerGenerator.ContainerFromItem(item) is TreeViewItem container)
-                {
-                    if (container.IsSelected) container.IsSelected = false;
-                    ClearTreeSelection(container);
-                }
         }
 
         private void SplitGroup_Click(object sender, RoutedEventArgs e)
@@ -788,25 +748,17 @@ namespace WindowSlu
         private void WindowValueRequested(object? sender, IntegerValueRequest e)
         {
             if (_readingWindowState || _viewModel.IsReadingWindowState || sender is not IntegerEditor { DataContext: WindowInfo info } editor) return;
-            if (Equals(editor.Tag, "Opacity"))
+            _readingWindowState = true;
+            try
             {
-                e.Success = SetTransparency(info.Handle, e.RequestedValue); e.ActualValue = info.Opacity;
-                _viewModel.StatusText = e.Success ? $"'{info.Title}' actual opacity: {info.Opacity}%" : "Could not change opacity; actual value reloaded.";
+                var before = _viewModel.WindowService.GetWindowPosition(info.Handle);
+                bool width = Equals(editor.Tag, "Width");
+                e.Success = _viewModel.WindowService.SetWindowSize(info.Handle, width ? e.RequestedValue : before.Width, width ? before.Height : e.RequestedValue);
+                _viewModel.WindowService.UpdateWindowPositionInfo(info);
+                e.ActualValue = width ? info.Width : info.Height;
+                _viewModel.StatusText = e.Success ? $"'{info.Title}' size: {info.Width} x {info.Height}" : $"Could not resize '{info.Title}'; actual size: {info.Width} x {info.Height}";
             }
-            else
-            {
-                _readingWindowState = true;
-                try
-                {
-                    var before = _viewModel.WindowService.GetWindowPosition(info.Handle);
-                    bool width = Equals(editor.Tag, "Width");
-                    e.Success = _viewModel.WindowService.SetWindowSize(info.Handle, width ? e.RequestedValue : before.Width, width ? before.Height : e.RequestedValue);
-                    _viewModel.WindowService.UpdateWindowPositionInfo(info);
-                    e.ActualValue = width ? info.Width : info.Height;
-                    _viewModel.StatusText = e.Success ? $"'{info.Title}' size: {info.Width} x {info.Height}" : $"Could not resize '{info.Title}'; actual size: {info.Width} x {info.Height}";
-                }
-                finally { _readingWindowState = false; }
-            }
+            finally { _readingWindowState = false; }
             e.Message = _viewModel.StatusText; _viewModel.OperationDetails = string.Empty;
         }
 
@@ -1682,7 +1634,8 @@ namespace WindowSlu
             if (msg == WM_HOTKEY)
             {
                 int hotkeyId = wParam.ToInt32();
-                _hotkeyService?.HandleHotkeyMessage(hotkeyId);
+                if (hotkeyId == PointerMenuId) ShowPointerMenu();
+                else _hotkeyService?.HandleHotkeyMessage(hotkeyId);
                 handled = true;
             }
             return IntPtr.Zero;

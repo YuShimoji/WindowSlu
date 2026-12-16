@@ -27,7 +27,7 @@ internal static class InspectorUiScenarios
         try
         {
             var vm = (MainViewModel)window.DataContext;
-            var first = new WindowInfo { Handle = a.Handle, Title = "Fixture editor", ProcessName = "fixture" };
+            var first = new WindowInfo { Handle = a.Handle, Title = "Fixture editor", ProcessName = "fixture", ProcessId = Environment.ProcessId };
             var second = new WindowInfo { Handle = b.Handle, Title = "Fixture viewer", ProcessName = "fixture" };
             var outside = new WindowInfo { Handle = c.Handle, Title = "Outside window", ProcessName = "other" };
             native.SetWindowPosition(a.Handle, 40, 40, 1000, 700);
@@ -39,6 +39,12 @@ internal static class InspectorUiScenarios
             window.Show(); Pump(window);
             app.UseTheme(Theme.Dark); Pump(window);
             var tree = (TreeView)window.FindName("WindowTreeView");
+            Assert.Equal(WindowStyle.SingleBorderWindow, window.WindowStyle);
+            Assert.Equal(ResizeMode.CanResize, window.ResizeMode);
+            var single = vm.WindowGroups.Single(g => g.IsSingleAppWindow);
+            var singleRow = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(single);
+            Assert.False(((Border)singleRow.Template.FindName("Bd", singleRow)).IsVisible);
+            Assert.True(((TreeViewItem)singleRow.ItemContainerGenerator.ContainerFromItem(outside)).IsVisible);
             var groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group)!;
             groupItem.IsExpanded = true; Pump(window);
             var firstItem = (TreeViewItem)groupItem.ItemContainerGenerator.ContainerFromItem(first)!;
@@ -47,7 +53,7 @@ internal static class InspectorUiScenarios
 
             // 1) Rows and group headers are one line: no exact-value editors or text inputs in the tree.
             Assert.Empty(Visuals<IntegerEditor>(tree));
-            Assert.Empty(Visuals<TextBox>(tree));
+            Assert.All(Visuals<TextBox>(tree), box => Assert.Equal("RowOpacityText", box.Name));
             var row = Visuals<Grid>(firstItem).First(g => g.Name == "WindowRow");
             Assert.InRange(row.ActualHeight, 24, 36);
             var header = Visuals<Border>(groupItem).First(x => x.Name == "GroupHeaderCard");
@@ -56,7 +62,7 @@ internal static class InspectorUiScenarios
 
             // 2) Nothing selected: the inspector shows the guide, not editors or split buttons.
             Assert.Equal("None", vm.InspectorMode);
-            Assert.True(((FrameworkElement)window.FindName("InspectorEmptyPanel")).IsVisible);
+            Assert.False(((FrameworkElement)window.FindName("InspectorPanel")).IsVisible);
             Assert.False(inspector.IsVisible);
             Assert.False(((FrameworkElement)window.FindName("InspectorSplitPanel")).IsVisible);
 
@@ -66,13 +72,44 @@ internal static class InspectorUiScenarios
             Slider.DecreaseLarge.Execute(null, rowSlider); Pump(window);
             Assert.InRange(native.GetTransparency(b.Handle), 89, 91);
             Assert.Equal(100, native.GetTransparency(a.Handle)); Assert.Equal(100, native.GetTransparency(c.Handle));
-            Assert.Equal($"{second.Opacity}%", Visuals<TextBlock>(secondItem).Single(x => x.Name == "RowOpacityText").Text);
+            Assert.Equal($"{second.Opacity}", Visuals<TextBox>(secondItem).Single(x => x.Name == "RowOpacityText").Text);
             Assert.Equal($"{second.Opacity}–100%", Badge(groupItem));
 
             // 4) The inspector follows the selection; a value typed for one window is never applied to the next.
             firstItem.IsSelected = true; Pump(window);
             Assert.Equal("Window", vm.InspectorMode);
-            Assert.Contains(first.Title, ((TextBlock)window.FindName("InspectorTitleText")).Text);
+            Assert.True(firstItem.IsAncestorOf(inspector));
+            ((Button)window.FindName("RememberPosition")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var reloaded = new SettingsService(Path.Combine(directory, "settings.json"));
+            Assert.Equal(1000, Assert.Single(reloaded.Settings.SavedPositions).Value.Width);
+            native.SetWindowPosition(a.Handle, 90, 90, 600, 500);
+            ((Button)window.FindName("RestorePosition")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(1000, native.GetWindowPosition(a.Handle).Width);
+            Assert.Equal(640, native.GetWindowPosition(b.Handle).Width);
+            var popup = (System.Windows.Controls.Primitives.Popup)window.FindName("PointerMenu");
+            void OpenMenu() => typeof(MainWindow).GetMethod("OpenPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, new object[] { a.Handle });
+            OpenMenu();
+            Assert.True(popup.IsOpen);
+            typeof(MainWindow).GetMethod("CheckPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, new object[] { window, EventArgs.Empty });
+            Assert.False(popup.IsOpen);
+            vm.SettingsService.Settings.PointerMenuStaysOpen = true;
+            OpenMenu(); Pump(window);
+            Assert.True(popup.IsOpen);
+            Assert.Same(first, popup.Child.GetValue(FrameworkElement.DataContextProperty));
+            var quick = Visuals<Slider>(popup.Child).Single();
+            Assert.Equal((10d, 100d), (quick.Minimum, quick.Maximum));
+            Assert.True(quick.Focus());
+            Slider.DecreaseLarge.Execute(null, quick); Pump(window);
+            Assert.InRange(native.GetTransparency(a.Handle), 89, 91);
+            Assert.Equal(100, native.GetTransparency(c.Handle));
+            Slider.IncreaseLarge.Execute(null, quick); Pump(window);
+            if (Environment.GetEnvironmentVariable("WINDOWSLU_RELIABILITY_RENDER_DIR") is { } renderPath)
+                RenderEvidence(app, window, renderPath, "pointer-menu", (FrameworkElement)popup.Child);
+            popup.IsOpen = false; Pump(window);
+            vm.SettingsService.Settings.PointerMenuStaysOpen = false;
+            ((Expander)window.FindName("SizePanel")).IsExpanded = true; Pump(window);
             var width = Visuals<IntegerEditor>(inspector).Single(x => Equals(x.Tag, "Width"));
             var number = (TextBox)width.FindName("NumberBox");
             Assert.Same(first, width.DataContext); Assert.Equal("1000", number.Text);
@@ -87,7 +124,7 @@ internal static class InspectorUiScenarios
             Assert.Equal(700, native.GetWindowPosition(b.Handle).Width);
             Assert.Equal(1000, native.GetWindowPosition(a.Handle).Width);
             Assert.Equal(500, native.GetWindowPosition(c.Handle).Width);
-            Assert.True(((FrameworkElement)window.FindName("InspectorSplitPanel")).IsVisible);
+            Assert.False(((FrameworkElement)window.FindName("InspectorSplitPanel")).IsVisible);
 
             // 5) A selected group shows its opacity and size settings in the inspector.
             groupItem.IsSelected = true; Pump(window);
@@ -98,37 +135,25 @@ internal static class InspectorUiScenarios
             Assert.Same(group, Visuals<IntegerEditor>(groupPanel).Single().DataContext);
             Assert.True(((Button)window.FindName("SplitSideBySideButton")).IsEnabled);
 
-            // 6) Narrow: inspector below the tree. Wide: beside it, using the full height.
-            Assert.False(window.IsInspectorBeside);
-            var panel = (FrameworkElement)window.FindName("InspectorPanel");
-            var splitter = (FrameworkElement)window.FindName("InspectorSplitter");
-            Assert.True(panel.TransformToAncestor(window).Transform(new Point(0, 0)).Y > tree.TransformToAncestor(window).Transform(new Point(0, 0)).Y);
-            Assert.True(splitter.IsVisible);
-            // At 525×700 the tree keeps room for several one-line rows next to the inspector.
-            Assert.True(tree.ActualHeight >= 150, $"tree height {tree.ActualHeight}");
-            window.Width = 800; Pump(window);
-            Assert.True(window.IsInspectorBeside); Assert.False(splitter.IsVisible);
-            var panelOrigin = panel.TransformToAncestor(window).Transform(new Point(0, 0));
-            var treeOrigin = tree.TransformToAncestor(window).Transform(new Point(0, 0));
-            Assert.True(panelOrigin.X >= treeOrigin.X + tree.ActualWidth - 1, $"inspector {panelOrigin} tree {treeOrigin} width {tree.ActualWidth}");
-            // Beside the tree an editor's first line (value, Set, −/+, Step) does not wrap.
-            var groupOpacity = Visuals<IntegerEditor>(groupPanel).Single();
-            double Top(string part) => ((FrameworkElement)groupOpacity.FindName(part)).TransformToAncestor(groupOpacity).Transform(new Point(0, 0)).Y;
-            Assert.True(Math.Abs(Top("StepPicker") - Top("NumberBox")) < 6, $"Step picker wrapped: {Top("StepPicker")} vs {Top("NumberBox")}");
+            // Extra controls stay inside the selected row at both widths.
+            foreach (var widthDip in new[] { 525, 1200 })
+            {
+                window.Width = widthDip; Pump(window);
+                Assert.True(groupItem.IsAncestorOf(groupPanel));
+                Assert.True(tree.ActualWidth <= 850);
+            }
             window.Width = 525; Pump(window);
-            Assert.False(window.IsInspectorBeside); Assert.True(splitter.IsVisible);
-            Assert.Equal(MainWindow.BottomInspectorHeight, ((RowDefinition)((Grid)window.FindName("WindowsBody")).RowDefinitions[2]).ActualHeight, 0);
 
             // 7) Quick jump: results only while searching; Enter selects the window in the tree.
             var search = (TextBox)window.FindName("WindowFilterTextBox");
             var results = (FrameworkElement)window.FindName("SearchResultsPanel");
-            var list = (ListView)window.FindName("AllWindowsListView");
+            var list = tree;
             Assert.False(results.IsVisible);
             search.Focus(); search.Text = "viewer"; Pump(window);
             Assert.True(results.IsVisible);
             Assert.StartsWith("1 match", vm.SearchResultSummary);
             PressKey(search, System.Windows.Input.Key.Enter); Pump(window);
-            Assert.True(secondItem.IsSelected); Assert.Same(second, vm.SelectedWindow);
+            secondItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(second); Assert.True(secondItem.IsSelected); Assert.Same(second, vm.SelectedWindow);
             Assert.True(secondItem.IsKeyboardFocusWithin);
             search.Focus(); PressKey(search, System.Windows.Input.Key.Down); Pump(window);
             Assert.True(list.IsKeyboardFocusWithin); Assert.Same(second, list.SelectedItem);
@@ -137,10 +162,11 @@ internal static class InspectorUiScenarios
             Assert.Same(second, list.SelectedItem); Assert.Same(second, vm.SelectedWindow);
             search.Text = "no such window"; Pump(window);
             Assert.Equal("No matching windows.", vm.SearchResultSummary);
-            Assert.Same(second, vm.SelectedWindow);
+            Assert.Null(vm.SelectedWindow);
             search.Focus(); PressKey(search, System.Windows.Input.Key.Escape); Pump(window);
             Assert.Equal(string.Empty, search.Text); Assert.False(results.IsVisible);
 
+            groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group);
             // 8) Results appear as a toast and in the history; failures offer details, deletions offer undo.
             int before = vm.History.Count;
             groupItem.IsSelected = true; Pump(window);
@@ -214,6 +240,10 @@ internal static class InspectorUiScenarios
                     vm.History.DismissToast();
                     tree.Focus(); ClearSelection(tree); vm.SelectedWindow = null; vm.SelectedGroup = null; Pump(window);
                     RenderEvidence(app, window, output, $"{size}x700-Inspector-empty-{theme}");
+                    groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group);
+                    groupItem.IsExpanded = true; Pump(window);
+                    firstItem = (TreeViewItem)groupItem.ItemContainerGenerator.ContainerFromItem(first);
+                    ((Expander)window.FindName("SizePanel")).IsExpanded = false;
                     firstItem.IsSelected = true; Pump(window);
                     RenderEvidence(app, window, output, $"{size}x700-Inspector-window-{theme}");
                     groupItem.IsSelected = true; Visuals<ScrollViewer>(tree).First().ScrollToTop(); Pump(window);
@@ -236,7 +266,7 @@ internal static class InspectorUiScenarios
 
     private static string Badge(TreeViewItem groupItem) => Visuals<TextBlock>(groupItem).First(x => x.Name == "GroupOpacityBadge").Text;
 
-    private static void PressKey(UIElement target, Key key)
+    internal static void PressKey(UIElement target, Key key)
     {
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(target)!, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         target.RaiseEvent(args);
@@ -251,10 +281,10 @@ internal static class InspectorUiScenarios
     private static void Invoke(MainWindow window, string method) => typeof(MainWindow)
         .GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[] { window, new RoutedEventArgs() });
 
-    private static void RenderEvidence(App app, MainWindow window, string output, string name)
+    private static void RenderEvidence(App app, MainWindow window, string output, string name, FrameworkElement? surface = null)
     {
         Directory.CreateDirectory(output);
-        var content = (FrameworkElement)window.Content;
+        var content = surface ?? (FrameworkElement)window.Content;
         content.UpdateLayout();
         int width = (int)Math.Ceiling(content.ActualWidth), height = (int)Math.Ceiling(content.ActualHeight);
         var drawing = new DrawingVisual();

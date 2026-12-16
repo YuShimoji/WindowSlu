@@ -35,6 +35,32 @@ namespace WindowSlu.Services
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
+        public static bool StillOwnsHandle(WindowInfo info) =>
+            info.Handle != IntPtr.Zero && GetWindowThreadProcessId(info.Handle, out var pid) != 0 && pid == info.ProcessId;
+
+        public WindowLayoutEntry? CaptureBounds(WindowInfo info)
+        {
+            if (!StillOwnsHandle(info) || IsIconic(info.Handle) || IsZoomed(info.Handle)) return null;
+            var bounds = GetWindowPosition(info.Handle);
+            if (bounds.Width <= 0 || bounds.Height <= 0) return null;
+            return new WindowLayoutEntry
+            {
+                ProcessName = info.ProcessName, MonitorId = GetMonitorId(info.Handle),
+                Left = bounds.Left, Top = bounds.Top, Width = bounds.Width, Height = bounds.Height
+            };
+        }
+
+        public bool RestoreBounds(WindowInfo info, WindowLayoutEntry entry)
+        {
+            if (!StillOwnsHandle(info) || entry.Width <= 0 || entry.Height <= 0) return false;
+            var target = LayoutService.FitToMonitor(entry, GetAllMonitors());
+            if (!PrepareForArrangement(info.Handle) ||
+                !SetWindowPosition(info.Handle, target.Left, target.Top, target.Width, target.Height)) return false;
+            UpdateWindowPositionInfo(info);
+            return info.Left == target.Left && info.Top == target.Top &&
+                   info.Width == target.Width && info.Height == target.Height;
+        }
+
         [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 

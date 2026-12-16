@@ -112,12 +112,16 @@ internal static class ReliabilityUiScenarios
                 var tabBorder = (Border)tabHeader.Template.FindName("Border", tabHeader);
                 Assert.True(Contrast((SolidColorBrush)tabHeader.Foreground, (SolidColorBrush)tabBorder.Background) >= 4.5, $"{theme} selected tab header contrast");
 
-                var list = (ListView)window.FindName("AllWindowsListView");
-                vm.WindowFilterText = "fixture"; Pump(window); // results are shown only while searching
-                list.SelectedItem = outside; Pump(window);
-                var listItem = (ListViewItem)list.ItemContainerGenerator.ContainerFromItem(outside)!;
-                Assert.Equal(selected.Color, ((SolidColorBrush)listItem.Background).Color);
-                list.SelectedItem = null; vm.WindowFilterText = string.Empty;
+                vm.WindowFilterText = "fixture"; Pump(window);
+                var match = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(outside);
+                match.IsSelected = true; Pump(window);
+                var selectedRow = (Border)match.Template.FindName("Bd", match);
+                Assert.Equal(selected.Color, ((SolidColorBrush)selectedRow.Background).Color);
+                vm.WindowFilterText = string.Empty; Pump(window);
+                groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group);
+                groupItem.IsExpanded = true; Pump(window);
+                firstItem = (TreeViewItem)groupItem.ItemContainerGenerator.ContainerFromItem(first);
+                secondItem = (TreeViewItem)groupItem.ItemContainerGenerator.ContainerFromItem(second);
             }
 
             // 3) Group size inputs (in the inspector while the group is selected) show the first window's actual size

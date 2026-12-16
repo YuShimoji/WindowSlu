@@ -27,6 +27,14 @@ public class UiAndNativeTests
             var position = windows.GetWindowPosition(source.Handle);
             Assert.Equal(123, position.Left); Assert.Equal(145, position.Top);
             Assert.Equal(640, position.Width); Assert.Equal(480, position.Height);
+            var target = new WindowInfo { Handle = source.Handle, ProcessId = Environment.ProcessId };
+            var saved = Assert.IsType<WindowLayoutEntry>(windows.CaptureBounds(target));
+            Assert.True(windows.SetWindowPosition(source.Handle, 50, 50, 480, 320));
+            Assert.True(windows.RestoreBounds(target, saved));
+            Assert.Equal(123, target.Left);
+            Assert.Equal(480, target.Height);
+            target.ProcessId = -1;
+            Assert.False(windows.RestoreBounds(target, saved));
             Assert.True(windows.SetTransparency(source.Handle, 80));
             Assert.InRange(windows.GetTransparency(source.Handle), 79, 81);
             // An invisible window still takes clicks: 0–9% is raised to the 10% floor.
@@ -128,9 +136,8 @@ public class UiAndNativeTests
                 Assert.Contains("Failed to register", viewModel.StatusText);
 
                 var selectedWindow = new WindowInfo { Handle = new IntPtr(100), ProcessName = "test", Title = "Selection test" };
-                var list = new ListView(); list.Items.Add(selectedWindow); list.SelectedItem = selectedWindow;
-                typeof(MainWindow).GetMethod("WindowListView_SelectionChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(window, new object[] { list, new SelectionChangedEventArgs(SelectorSelectionChangedEvent(), Array.Empty<object>(), new object[] { selectedWindow }) });
+                viewModel.SelectedGroup = null;
+                viewModel.SelectedWindow = selectedWindow;
                 Assert.Null(viewModel.SelectedGroup);
                 Assert.Same(selectedWindow, viewModel.SelectedWindow);
                 Assert.False(side.IsEnabled);
@@ -145,25 +152,19 @@ public class UiAndNativeTests
                 side.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                 initialContent.Measure(new Size(525, 700)); initialContent.Arrange(new Rect(0, 0, 525, 700)); initialContent.UpdateLayout();
-                var allWindowsList = (ListView)window.FindName("AllWindowsListView");
                 var tree = (TreeView)window.FindName("WindowTreeView");
-                var groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group)!;
-                Assert.NotNull(groupItem);
-                // Search results are shown only while searching; the tree is the full list.
-                Assert.False(allWindowsList.IsVisible);
                 viewModel.WindowFilterText = "split";
                 initialContent.Measure(new Size(525, 700)); initialContent.Arrange(new Rect(0, 0, 525, 700)); initialContent.UpdateLayout();
-                Assert.Contains(FindVisual<TextBlock>(allWindowsList), block => block.Text == first.Title);
-                Assert.DoesNotContain(FindVisual<TextBlock>(allWindowsList), block => block.Text == outsider.Title);
-                viewModel.WindowFilterText = string.Empty;
-                groupItem.IsSelected = true;
-                allWindowsList.SelectedItem = outsider;
-                Assert.False(groupItem.IsSelected);
-                Assert.Null(viewModel.SelectedGroup);
+                Assert.Contains(FindVisual<TextBlock>(tree), block => block.Text == first.Title);
+                Assert.DoesNotContain(FindVisual<TextBlock>(tree), block => block.Text == outsider.Title);
+                viewModel.WindowFilterText = "Outside";
+                initialContent.Measure(new Size(525, 700)); initialContent.Arrange(new Rect(0, 0, 525, 700)); initialContent.UpdateLayout();
+                ((TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(outsider)).IsSelected = true;
                 Assert.Same(outsider, viewModel.SelectedWindow);
                 Assert.False(side.IsEnabled);
-                groupItem.IsSelected = true;
-                Assert.Null(allWindowsList.SelectedItem);
+                viewModel.WindowFilterText = string.Empty;
+                initialContent.Measure(new Size(525, 700)); initialContent.Arrange(new Rect(0, 0, 525, 700)); initialContent.UpdateLayout();
+                ((TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group)).IsSelected = true;
                 Assert.Same(group, viewModel.SelectedGroup);
                 Assert.True(side.IsEnabled);
                 side.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

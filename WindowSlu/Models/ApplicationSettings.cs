@@ -32,6 +32,15 @@ namespace WindowSlu.Models
         [JsonPropertyName("hotkeys_enabled")]
         public bool HotkeysEnabled { get; set; } = false;
 
+        [JsonPropertyName("pointer_menu_enabled")]
+        public bool PointerMenuEnabled { get; set; } = true;
+
+        [JsonPropertyName("pointer_menu_stays_open")]
+        public bool PointerMenuStaysOpen { get; set; }
+
+        [JsonPropertyName("saved_positions")]
+        public Dictionary<string, WindowLayoutEntry> SavedPositions { get; set; } = new();
+
         [JsonPropertyName("linked_drag_enabled")]
         public bool LinkedDragEnabled { get; set; } = true;
 
@@ -67,4 +76,4 @@ namespace WindowSlu.Models
         [JsonPropertyName("hotkey_settings")]
         public List<HotkeySetting> HotkeySettings { get; set; } = CreateDefaultHotkeys();
     }
-} 
+}

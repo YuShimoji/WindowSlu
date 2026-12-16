@@ -45,7 +45,7 @@ public partial class IntegerEditor : UserControl
         try
         {
             Caption.Text = Label;
-            NumberBox.ToolTip = $"Whole number {Minimum}–{Maximum} {Unit}. " + (IsDeferred ? "Enter / Use selects a value; Apply changes windows." : "Enter / Set applies.") + " Escape restores the current value.";
+            NumberBox.ToolTip = $"{Minimum}–{Maximum} {Unit} · Enter to confirm · Esc to undo";
             CurrentCaption.Text = ValueCaption(Value);
             SetButton.Content = IsDeferred ? "Use" : "Set";
             if (!_dirty && !_requesting) NumberBox.Text = Value.ToString(CultureInfo.InvariantCulture);
@@ -74,6 +74,18 @@ public partial class IntegerEditor : UserControl
     private void ConfigureRange(int center)
     {
         center = Math.Clamp(center, Minimum, Maximum);
+        if (Unit == "%")
+        {
+            // Keep every opacity track absolute, even after releasing the thumb.
+            FineAdjustment.Maximum = Maximum;
+            FineAdjustment.Minimum = Minimum;
+            FineAdjustment.Ticks = null;
+            FineAdjustment.TickFrequency = FineAdjustment.SmallChange = 1;
+            FineAdjustment.LargeChange = 10;
+            FineAdjustment.Value = center;
+            RangeCaption.Text = "";
+            return;
+        }
         int radius = (Unit == "px" ? 50 : 10) * _step;
         // Fine by default; selecting a larger step deliberately widens the drag range.
         double minimum = Math.Max(Minimum, Math.Floor((center - radius) / (double)_step) * _step);

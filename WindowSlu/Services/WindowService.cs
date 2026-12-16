@@ -237,9 +237,17 @@ namespace WindowSlu.Services
             return (int)Math.Round(alpha / 2.55);
         }
 
+        /// <summary>
+        /// Lowest opacity WindowSlu sets. A window at 0–9% is (almost) invisible yet still takes every click,
+        /// so together with Always on Top it would block part of the screen without showing why.
+        /// </summary>
+        public const int MinOpacityPercent = 10;
+
+        /// <summary>Sets opacity; 0–9% is raised to <see cref="MinOpacityPercent"/>. Outside 0–100 is refused.</summary>
         public virtual bool SetTransparency(IntPtr hWnd, int percent)
         {
             if (hWnd == IntPtr.Zero || percent < 0 || percent > 100) return false;
+            percent = Math.Max(MinOpacityPercent, percent);
             int style = GetWindowLong(hWnd, GWL_EXSTYLE);
             if ((style & WS_EX_LAYERED) == 0)
             {

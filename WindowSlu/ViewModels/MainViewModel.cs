@@ -282,6 +282,43 @@ namespace WindowSlu.ViewModels
             _toastTimer = new DispatcherTimer();
             _toastTimer.Tick += (s, e) => { _toastTimer.Stop(); History.DismissToast(); };
             History.PropertyChanged += HistoryChanged;
+            Windows.CollectionChanged += WindowsCollectionChanged;
+        }
+
+        // --- Click-through warning: windows that ignore the mouse look frozen, so the list always says so. ---
+        public int ClickThroughCount => Windows.Count(w => w.IsClickThrough);
+        public bool HasClickThroughWindows => ClickThroughCount > 0;
+        public string ClickThroughWarning
+        {
+            get
+            {
+                var titles = Windows.Where(w => w.IsClickThrough).Select(w => $"'{w.Title}'").ToList();
+                if (titles.Count == 0) return string.Empty;
+                string names = titles.Count <= 2 ? string.Join(", ", titles) : $"{titles[0]}, {titles[1]} and {titles.Count - 2} more";
+                return titles.Count == 1
+                    ? $"⚠ 1 window ignores mouse clicks (click-through): {names}."
+                    : $"⚠ {titles.Count} windows ignore mouse clicks (click-through): {names}.";
+            }
+        }
+
+        private void WindowsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        {
+            if (e.OldItems != null) foreach (WindowInfo w in e.OldItems) w.PropertyChanged -= WindowStateChanged;
+            if (e.NewItems != null) foreach (WindowInfo w in e.NewItems) w.PropertyChanged += WindowStateChanged;
+            NotifyClickThroughChanged();
+        }
+
+        private void WindowStateChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(WindowInfo.IsClickThrough) || (e.PropertyName == nameof(WindowInfo.Title) && sender is WindowInfo { IsClickThrough: true }))
+                NotifyClickThroughChanged();
+        }
+
+        private void NotifyClickThroughChanged()
+        {
+            OnPropertyChanged(nameof(ClickThroughCount));
+            OnPropertyChanged(nameof(HasClickThroughWindows));
+            OnPropertyChanged(nameof(ClickThroughWarning));
         }
 
         private readonly bool _enableSystemHooks;

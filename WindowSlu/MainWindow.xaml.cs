@@ -55,6 +55,7 @@ namespace WindowSlu
                     ToolTipService.SetShowDuration(source, 2200);
             };
             InitializeIndicatorTimer();
+            _pointerTimer.Tick += CheckPointerMenu;
 
             var windowService = windowServiceOverride ?? new WindowService();
             _themeService = (Application.Current as App)?.Themes ?? new ThemeService();
@@ -183,8 +184,13 @@ namespace WindowSlu
                 _settingsService.Settings.WindowHeight = bounds.Height;
             }
 
-            if (!ShouldHideOnClose(_settingsService.Settings.CloseToTray, _exiting || Dispatcher.HasShutdownStarted, MyNotifyIcon != null)) return;
+            if (!ShouldHideOnClose(_settingsService.Settings.CloseToTray, _exiting || Dispatcher.HasShutdownStarted, MyNotifyIcon != null))
+            {
+                _exiting = true;
+                return;
+            }
             e.Cancel = true;
+            ClosePointerMenu();
             Hide();
             if (_trayHintShown || MyNotifyIcon == null) return;
             _trayHintShown = true;
@@ -432,6 +438,7 @@ namespace WindowSlu
             }
 
             await _viewModel.RefreshWindowList();
+            if (_exiting) return;
             _viewModel.InitializeGroups();
             _viewModel.Start();
             var loadErrors = new[] { _settingsService.LastError, _viewModel.PresetService.LastError, _viewModel.LayoutService.LastError }.Where(error => error != null);
@@ -440,11 +447,11 @@ namespace WindowSlu
 
         private void MainWindow_Closed(object? sender, EventArgs e)
         {
-            LoggingService.LogInfo("Main window closing. Disposing resources.");
+            LoggingService.LogInfo($"Main window closed (PID {Environment.ProcessId}). Disposing resources.");
             _hotkeyService?.Dispose();
             _globalMouseHookService?.Dispose();
-            ClosePointerMenu();
-            if (_pointerRegistered) UnregisterHotKey(_hwnd, PointerMenuId);
+            ReleasePointerShortcut();
+            _indicatorTimer?.Stop();
 
             _themeService.ThemeChanged -= ThemeService_ThemeChanged;
             if (Application.Current != null) Application.Current.SessionEnding -= App_SessionEnding;
@@ -918,18 +925,38 @@ namespace WindowSlu
         }
 
         // --- Tray Icon ---
-        private void TrayButton_Click(object sender, RoutedEventArgs e) { if(MyNotifyIcon != null) { Hide(); MyNotifyIcon.Visibility = Visibility.Visible; } }
-        private void ShowWindow() { if(MyNotifyIcon != null) { Show(); WindowState = WindowState.Normal; Activate(); MyNotifyIcon.Visibility = Visibility.Visible; } }
+        private void TrayButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_exiting || MyNotifyIcon == null) return;
+            ClosePointerMenu();
+            Hide();
+            MyNotifyIcon.Visibility = Visibility.Visible;
+        }
+
+        private void ShowWindow()
+        {
+            if (_exiting || MyNotifyIcon == null) return;
+            Show();
+            WindowState = WindowState.Normal;
+            Activate();
+            MyNotifyIcon.Visibility = Visibility.Visible;
+        }
         private void NotifyIcon_DoubleClick(object sender, RoutedEventArgs e) { ShowWindow(); }
         private void ShowMenuItem_Click(object sender, RoutedEventArgs e) { ShowWindow(); }
         private void ExitMenuItem_Click(object sender, RoutedEventArgs e) => ExitApplication();
 
         /// <summary>Exits like the tray's Exit (settings are saved); used by <c>WindowSlu.exe --exit</c>.</summary>
-        public void ExitApplication() { _exiting = true; Close(); }
+        public void ExitApplication()
+        {
+            if (_exiting) return;
+            _exiting = true;
+            Close();
+        }
 
         /// <summary>Another launch (Start menu, desktop shortcut) found this copy running: show it instead.</summary>
         public void ShowFromAnotherLaunch()
         {
+            if (_exiting) return;
             Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             Activate();
@@ -1468,7 +1495,7 @@ namespace WindowSlu
         public DisplayConfirmWindow? PendingDisplayConfirmation { get; private set; }
 
         private void SystemEvents_DisplaySettingsChanged(object? sender, EventArgs e) =>
-            Dispatcher.BeginInvoke(new Action(() => { if (PendingDisplayConfirmation == null) _viewModel.Display.RefreshDisplays(); }));
+            Dispatcher.BeginInvoke(new Action(() => { if (!_exiting && PendingDisplayConfirmation == null) _viewModel.Display.RefreshDisplays(); }));
 
         /// <summary>Applies a display preset (Display tab, tray, hotkey) and, when the preset asks for it, starts the keep/revert prompt.</summary>
         public DisplayApplyResult ApplyDisplayPreset(DisplayPreset preset)
@@ -1528,7 +1555,7 @@ namespace WindowSlu
         /// <summary>A hotkey or tray action while WindowSlu is hidden: say what happened in a balloon as well.</summary>
         private void NotifyWhileHidden(string message)
         {
-            if (!IsVisible && MyNotifyIcon != null)
+            if (!_exiting && !IsVisible && MyNotifyIcon != null)
                 MyNotifyIcon.ShowBalloonTip("WindowSlu", message, Hardcodet.Wpf.TaskbarNotification.BalloonIcon.Info);
         }
 
@@ -1679,8 +1706,13 @@ namespace WindowSlu
             const int WM_HOTKEY = 0x0312;
             if (msg == WM_HOTKEY)
             {
+                if (_exiting) return IntPtr.Zero;
                 int hotkeyId = wParam.ToInt32();
-                if (hotkeyId == PointerMenuId) ShowPointerMenu();
+                if (hotkeyId == PointerMenuId)
+                {
+                    if (_pointerRegistered)
+                        ShowPointerMenu(GlobalMouseHookService.WindowUnderPointer(), PointerShortcutDown());
+                }
                 else _hotkeyService?.HandleHotkeyMessage(hotkeyId);
                 handled = true;
             }

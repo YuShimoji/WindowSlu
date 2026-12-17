@@ -159,10 +159,13 @@ internal static class DisplayUiScenarios
             foreach (var text in Visuals<TextBlock>(scroll).Select(t => t.Text))
                 Assert.DoesNotContain(text, c => c is >= '぀' and <= 'ヿ' or >= '一' and <= '鿿');
 
-            // 13) Opening the prompt, then closing WindowSlu: reverted on the way out.
+            // 13) Exit reverts an unanswered prompt and ignores a queued request to show the old window.
             window.ApplyDisplayPreset(preset);
             Assert.NotNull(window.PendingDisplayConfirmation);
-            window.Close();
+            window.ExitApplication();
+            window.ShowFromAnotherLaunch();
+            Assert.False(window.IsVisible);
+            Assert.Null(window.PendingDisplayConfirmation);
             AssertPrimary(primary, 3840, 2160, 60, 150, hdr: true);
         }
         finally

@@ -73,7 +73,10 @@ namespace WindowSlu
             Exit += (s, args) => _instance?.Dispose();
 
             // MainWindow applies the saved theme mode before it is shown.
+            LoggingService.LogInfo($"Starting WindowSlu (PID {Environment.ProcessId}): {Environment.ProcessPath}");
             var mainWindow = new MainWindow();
+            MainWindow = mainWindow;
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
             _instance.ShowRequested += () => Dispatcher.BeginInvoke(new Action(mainWindow.ShowFromAnotherLaunch));
             _instance.ExitRequested += () => Dispatcher.BeginInvoke(new Action(mainWindow.ExitApplication));
             mainWindow.Show();

@@ -11,7 +11,10 @@ namespace WindowSlu;
 public partial class MainWindow
 {
     private const int PointerMenuId = 0x5301;
+    private static readonly TimeSpan PointerHoldDelay = TimeSpan.FromMilliseconds(250);
     private bool _pointerRegistered;
+    private WindowInfo? _pendingPointerTarget;
+    private long _pointerPressedAt;
     private readonly DispatcherTimer _pointerTimer = new() { Interval = TimeSpan.FromMilliseconds(35) };
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -48,14 +51,34 @@ public partial class MainWindow
         // MOD_NOREPEAT prevents retargeting while the shortcut is held.
         _pointerRegistered = RegisterHotKey(_hwnd, PointerMenuId, 0x4000 | 1 | 2, 'Q');
         PointerStatus.Text = !_pointerRegistered ? $"Ctrl+Alt+Q unavailable ({Marshal.GetLastWin32Error()})"
-            : _settingsService.Settings.PointerMenuStaysOpen ? "Press once to open" : "Hold to open";
+            : _settingsService.Settings.PointerMenuStaysOpen ? "Press once to open" : "Hold to open (0.25 s)";
         if (!_pointerRegistered) _viewModel.StatusText = PointerStatus.Text;
     }
 
-    private void ShowPointerMenu()
+    private static bool IsNativeKeyDown(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+    private static bool PointerShortcutDown() => IsNativeKeyDown('Q') && IsNativeKeyDown(0x11) && IsNativeKeyDown(0x12);
+
+    private void ShowPointerMenu(IntPtr handle, bool shortcutDown)
     {
-        if (PointerMenu.IsOpen) { ClosePointerMenu(); return; }
-        OpenPointerMenu(GlobalMouseHookService.WindowUnderPointer());
+        if (_exiting) return;
+        bool keepOpen = _settingsService.Settings.PointerMenuStaysOpen;
+        if (PointerMenu.IsOpen)
+        {
+            ClosePointerMenu();
+            if (keepOpen) return;
+        }
+        if (keepOpen)
+        {
+            OpenPointerMenu(handle);
+            return;
+        }
+        ClosePointerMenu();
+        if (!shortcutDown) return;
+        var target = _viewModel.Windows.FirstOrDefault(w => w.Handle == handle);
+        if (target == null || !IsCurrent(target)) return;
+        _pendingPointerTarget = target;
+        _pointerPressedAt = Stopwatch.GetTimestamp();
+        _pointerTimer.Start();
     }
 
     private void OpenPointerMenu(IntPtr handle)
@@ -73,18 +96,33 @@ public partial class MainWindow
         PointerMenu.DataContext = info;
         PointerResult.Text = _settingsService.Settings.PointerMenuStaysOpen ? "Esc to close" : "Release to close";
         PointerMenu.IsOpen = true;
-        _pointerTimer.Tick += CheckPointerMenu;
         _pointerTimer.Start();
     }
 
     private bool IsCurrent(WindowInfo info) =>
         _viewModel.Windows.Contains(info) && WindowService.StillOwnsHandle(info);
 
-    private void CheckPointerMenu(object? sender, EventArgs e)
+    private void CheckPointerMenu(object? sender, EventArgs e) =>
+        UpdatePointerMenu(PointerShortcutDown(), IsNativeKeyDown(0x1B), Stopwatch.GetElapsedTime(_pointerPressedAt));
+
+    private void UpdatePointerMenu(bool shortcutDown, bool escapeDown, TimeSpan heldFor)
     {
-        static bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
-        if (Down(0x1B) || PointerMenu.DataContext is not WindowInfo info || !IsCurrent(info)
-            || (!_settingsService.Settings.PointerMenuStaysOpen && !(Down('Q') && Down(0x11) && Down(0x12))))
+        if (escapeDown || (!_settingsService.Settings.PointerMenuStaysOpen && !shortcutDown))
+        {
+            ClosePointerMenu();
+            return;
+        }
+        if (_pendingPointerTarget is { } pending)
+        {
+            if (!IsCurrent(pending)) ClosePointerMenu();
+            else if (heldFor >= PointerHoldDelay)
+            {
+                _pendingPointerTarget = null;
+                OpenPointerMenu(pending.Handle);
+            }
+            return;
+        }
+        if (PointerMenu.DataContext is not WindowInfo info || !IsCurrent(info))
             ClosePointerMenu();
     }
 
@@ -93,7 +131,7 @@ public partial class MainWindow
     private void ClosePointerMenu()
     {
         _pointerTimer.Stop();
-        _pointerTimer.Tick -= CheckPointerMenu;
+        _pendingPointerTarget = null;
         PointerMenu.IsOpen = false;
         PointerMenu.ClearValue(DataContextProperty);
     }

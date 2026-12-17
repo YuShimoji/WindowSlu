@@ -113,15 +113,38 @@ internal static class InspectorUiScenarios
             Assert.Equal(1000, native.GetWindowPosition(a.Handle).Width);
             Assert.Equal(640, native.GetWindowPosition(b.Handle).Width);
             var popup = (System.Windows.Controls.Primitives.Popup)window.FindName("PointerMenu");
-            void OpenMenu() => typeof(MainWindow).GetMethod("OpenPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(window, new object[] { a.Handle });
-            OpenMenu();
-            Assert.True(popup.IsOpen);
-            typeof(MainWindow).GetMethod("CheckPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(window, new object[] { window, EventArgs.Empty });
+            void PressShortcut(IntPtr handle, bool down = true) => typeof(MainWindow)
+                .GetMethod("ShowPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, new object[] { handle, down });
+            void UpdateShortcut(bool down, int milliseconds) => typeof(MainWindow)
+                .GetMethod("UpdatePointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, new object[] { down, false, TimeSpan.FromMilliseconds(milliseconds) });
+
+            PressShortcut(a.Handle, false); // a queued message delivered after key-up
+            UpdateShortcut(true, 300);
             Assert.False(popup.IsOpen);
+            PressShortcut(a.Handle);
+            UpdateShortcut(true, 100);
+            Assert.False(popup.IsOpen);
+            UpdateShortcut(false, 125);
+            UpdateShortcut(true, 300);
+            Assert.False(popup.IsOpen);
+            Assert.Equal(100, native.GetTransparency(a.Handle));
+
+            PressShortcut(b.Handle);
+            UpdateShortcut(true, 249);
+            Assert.False(popup.IsOpen);
+            PressShortcut(a.Handle); // a second physical press starts a new hold
+            UpdateShortcut(true, 1);
+            Assert.False(popup.IsOpen);
+            UpdateShortcut(true, 250);
+            Assert.True(popup.IsOpen);
+            Assert.Same(first, popup.DataContext);
+            UpdateShortcut(false, 270);
+            Assert.False(popup.IsOpen);
+
             vm.SettingsService.Settings.PointerMenuStaysOpen = true;
-            OpenMenu(); Pump(window);
+            PressShortcut(a.Handle, false); Pump(window);
             Assert.True(popup.IsOpen);
             Assert.Same(first, popup.Child.GetValue(FrameworkElement.DataContextProperty));
             var quick = Visuals<Slider>(popup.Child).Single();
@@ -304,8 +327,7 @@ internal static class InspectorUiScenarios
             using (var closing = new NativeTestWindow())
             {
                 vm.Windows.Add(new WindowInfo { Handle = closing.Handle, ProcessId = Environment.ProcessId, Title = "Closing window", ProcessName = "closing" });
-                typeof(MainWindow).GetMethod("OpenPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(window, new object[] { closing.Handle });
+                PressShortcut(closing.Handle);
                 Assert.True(popup.IsOpen);
             }
             typeof(MainWindow).GetMethod("CheckPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!

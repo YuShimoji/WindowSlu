@@ -127,9 +127,12 @@ internal static class InspectorUiScenarios
             var quick = Visuals<Slider>(popup.Child).Single();
             Assert.Equal((10d, 100d), (quick.Minimum, quick.Maximum));
             var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(quick)!;
+            int siblingOpacity = native.GetTransparency(b.Handle);
             var range = (System.Windows.Automation.Provider.IRangeValueProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.RangeValue)!;
             range.SetValue(70); Pump(window);
             Assert.InRange(native.GetTransparency(a.Handle), 69, 71);
+            Assert.Equal(siblingOpacity, native.GetTransparency(b.Handle));
+            Assert.Equal(100, native.GetTransparency(c.Handle));
             Assert.Equal(640, native.GetWindowPosition(b.Handle).Width);
             range.SetValue(100); Pump(window);
             Assert.True(quick.Focus());
@@ -295,6 +298,19 @@ internal static class InspectorUiScenarios
             Pump(window);
             search.Text = "Load window 149"; Pump(window);
             Assert.Single(tree.Items.Cast<object>());
+            search.Text = string.Empty;
+            vm.SettingsService.Settings.PointerMenuStaysOpen = true;
+            Assert.False(popup.StaysOpen); // WPF dismisses on outside click in both modes.
+            using (var closing = new NativeTestWindow())
+            {
+                vm.Windows.Add(new WindowInfo { Handle = closing.Handle, ProcessId = Environment.ProcessId, Title = "Closing window", ProcessName = "closing" });
+                typeof(MainWindow).GetMethod("OpenPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, new object[] { closing.Handle });
+                Assert.True(popup.IsOpen);
+            }
+            typeof(MainWindow).GetMethod("CheckPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, new object[] { window, EventArgs.Empty });
+            Assert.False(popup.IsOpen);
         }
         finally
         {

@@ -25,6 +25,21 @@ namespace WindowSlu.Models
     public class HotkeySetting : INotifyPropertyChanged
     {
         public HotkeyAction Action { get; set; }
+        [JsonIgnore]
+        public string ActionLabel => Action switch
+        {
+            HotkeyAction.IncreaseOpacity => "Increase opacity",
+            HotkeyAction.DecreaseOpacity => "Decrease opacity",
+            HotkeyAction.SetOpacity => $"Opacity {Parameter}%",
+            HotkeyAction.ToggleTopMost => "Always on top",
+            HotkeyAction.ToggleClickThrough => "Click-through",
+            HotkeyAction.SetAllTo80 => "All windows to 80%",
+            HotkeyAction.ReleaseAllClickThrough => "Restore all clicks",
+            HotkeyAction.RestoreDisplaySettings => "Restore displays",
+            HotkeyAction.ApplyDisplayPreset => "Apply display preset",
+            HotkeyAction.ApplyPreset => "Apply preset",
+            _ => Action.ToString()
+        };
         private string _keys = string.Empty;
         public string Keys
         {

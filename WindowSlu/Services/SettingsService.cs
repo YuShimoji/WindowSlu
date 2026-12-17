@@ -23,9 +23,19 @@ public class SettingsService
         if (error == null && !File.Exists(_settingsFilePath)) SaveSettings();
     }
 
-    public bool SaveSettings()
+    // Only Save Hotkeys commits the editable key assignments, including the global switch.
+    public bool SavePreferences()
     {
-        bool saved = JsonFileStore.Save(_settingsFilePath, Settings, out var error);
+        var saved = JsonFileStore.Load<ApplicationSettings>(_settingsFilePath, out var error);
+        if (error != null) { LastError = error; return false; }
+        return Save(Settings.WithSavedHotkeys(saved ?? new ApplicationSettings()));
+    }
+
+    public bool SaveSettings() => Save(Settings);
+
+    private bool Save(ApplicationSettings data)
+    {
+        bool saved = JsonFileStore.Save(_settingsFilePath, data, out var error);
         LastError = error;
         return saved;
     }

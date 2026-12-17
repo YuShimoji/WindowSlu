@@ -21,6 +21,8 @@ namespace WindowSlu.Services
         private bool _disposed;
 
         public IReadOnlyList<string> LastRegistrationErrors => _lastRegistrationErrors.AsReadOnly();
+        // The editable settings object can change before Save. Only advertise the keys Windows accepted.
+        public string? ReleaseShortcut { get; private set; }
 
         public HotkeyService(IntPtr windowHandle, SettingsService settingsService, Action<HotkeySetting>? hotkeyCallback)
             : this(windowHandle, settingsService, hotkeyCallback, new WindowsHotkeyPlatform()) { }
@@ -148,6 +150,8 @@ namespace WindowSlu.Services
         private bool RegisterHotkey(HotkeySetting setting)
         {
             if (!TryRegister(setting, out var id)) return false;
+            if (setting.Action == HotkeyAction.ReleaseAllClickThrough)
+                ReleaseShortcut = setting.Keys.Replace("Escape", "Esc");
             _registeredHotkeys.Add(id, setting);
             LogRegistered(setting, id);
             return true;
@@ -197,6 +201,7 @@ namespace WindowSlu.Services
 
         private void UnregisterAllHotkeys()
         {
+            ReleaseShortcut = null;
             foreach (var pair in _registeredHotkeys.ToArray()) UnregisterRegistered(pair.Key, pair.Value);
             LoggingService.LogInfo("All hotkeys have been unregistered.");
         }

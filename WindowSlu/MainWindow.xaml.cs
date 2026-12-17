@@ -76,7 +76,7 @@ namespace WindowSlu
                     {
                         Application.Current.Dispatcher.Invoke(() =>
                         {
-                            if (e.WindowHandle == IntPtr.Zero)
+                            if (e.WindowHandle == IntPtr.Zero || PointerMenu.IsOpen)
                             {
                                 return;
                             }
@@ -257,9 +257,10 @@ namespace WindowSlu
                 return;
             }
 
-            if (foregroundWindow == _hwnd)
+            if (foregroundWindow == _hwnd || (action != HotkeyAction.SetAllTo80 &&
+                !_viewModel.Windows.Any(w => w.Handle == foregroundWindow && CanOperate(w))))
             {
-                LoggingService.LogInfo("Skipping hotkey action on main application window to prevent unintended side effects.");
+                _viewModel.StatusText = "No managed foreground window. No changes made.";
                 return;
             }
 
@@ -346,6 +347,7 @@ namespace WindowSlu
             }
 
             ConfigurePointerMenu();
+            OnPropertyChanged(nameof(RecoveryHint));
             // Add a hook to receive window messages
             if (PresentationSource.FromVisual(this) is HwndSource source)
             {
@@ -452,7 +454,7 @@ namespace WindowSlu
 
             if (_viewModel.PresetService.LastError == null && !_viewModel.PresetService.SavePresets())
                 MessageBox.Show(_viewModel.PresetService.LastError, "Groups save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
-            if (!_settingsService.SaveSettings()) MessageBox.Show(_settingsService.LastError, "Settings save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (!_settingsService.SavePreferences()) MessageBox.Show(_settingsService.LastError, "Settings save failed", MessageBoxButton.OK, MessageBoxImage.Warning);
 
             _viewModel.Stop();
             MyNotifyIcon?.Dispose();
@@ -521,6 +523,12 @@ namespace WindowSlu
         }
 
         // --- Event Handlers ---
+        private void WindowsPage_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // Keep the emergency release button and the window list reachable on short screens.
+            WindowsToolbar.MaxHeight = Math.Max(52, e.NewSize.Height * 0.48);
+        }
+
         private void WindowFilterTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key is Key.Enter or Key.Down && _viewModel.IsSearching)
@@ -580,7 +588,8 @@ namespace WindowSlu
             if (sender is not TextBox { DataContext: WindowInfo info } box || e.Key is not (Key.Enter or Key.Escape)) return;
             if (e.Key == Key.Enter)
             {
-                if (int.TryParse(box.Text, out int value) && value is >= WindowService.MinOpacityPercent and <= 100)
+                if (!CanOperate(info)) _viewModel.StatusText = "Window no longer available.";
+                else if (int.TryParse(box.Text, out int value) && value is >= WindowService.MinOpacityPercent and <= 100)
                     SetTransparency(info.Handle, value);
                 else _viewModel.StatusText = "Enter opacity from 10 to 100%.";
             }
@@ -648,13 +657,17 @@ namespace WindowSlu
                 ShowOperationResult("Cascade", _viewModel.PresetService.ApplyPreset(
                     new WindowPreset { EnableCascade = true }, new[] { group }));
         }
-        // Row icon and inspector check box share these. The control's own IsChecked is only a request:
-        // the binding shows the window's actual state again afterwards.
+        public string RecoveryHint => "Restore clicks: Make all clickable or tray → Release all click-through" +
+            (_hotkeyService?.ReleaseShortcut is string keys ? $" · {keys}" : "");
+
+        private bool CanOperate(WindowInfo info) =>
+            _viewModel.Windows.Contains(info) && (!_enableSystemHooks || WindowService.StillOwnsHandle(info));
+
         private void PinButton_Click(object sender, RoutedEventArgs e)
         {
             if (sender is System.Windows.Controls.Primitives.ToggleButton toggle && toggle.DataContext is WindowInfo info)
             {
-                SetTopMostAndReport(info.Handle, !_viewModel.WindowService.IsTopMost(info.Handle));
+                if (CanOperate(info)) SetTopMostAndReport(info.Handle, !_viewModel.WindowService.IsTopMost(info.Handle));
                 toggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, info.IsTopMost); // keeps the binding
             }
         }
@@ -662,7 +675,7 @@ namespace WindowSlu
         {
             if (sender is System.Windows.Controls.Primitives.ToggleButton toggle && toggle.DataContext is WindowInfo info)
             {
-                SetClickThroughAndReport(info.Handle, !_viewModel.WindowService.IsClickThrough(info.Handle));
+                if (CanOperate(info)) SetClickThroughAndReport(info.Handle, !_viewModel.WindowService.IsClickThrough(info.Handle));
                 toggle.SetCurrentValue(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, info.IsClickThrough); // keeps the binding
             }
         }
@@ -698,8 +711,12 @@ namespace WindowSlu
             }
             if (enabled)
             {
-                _viewModel.StatusText = $"Click-through ON: {TitleOf(hWnd, info)} now ignores mouse clicks. Undo here, click its highlighted button again, or press Ctrl+Alt+Shift+Esc.";
-                _viewModel.OfferUndo(() => SetClickThroughAndReport(hWnd, false));
+                _viewModel.StatusText = $"Click-through ON: {TitleOf(hWnd, info)} now ignores mouse clicks. Undo here or use Make all clickable.";
+                _viewModel.OfferUndo(() =>
+                {
+                    if (info != null && CanOperate(info)) SetClickThroughAndReport(hWnd, false);
+                    else _viewModel.StatusText = "Window no longer available. No changes made.";
+                });
             }
             else _viewModel.StatusText = $"Click-through OFF: {TitleOf(hWnd, info)} can be clicked again.";
             return true;
@@ -708,7 +725,10 @@ namespace WindowSlu
         private void ReleaseAllClickThrough_Click(object sender, RoutedEventArgs e) => ReleaseAllClickThrough();
         private void OpacitySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_viewModel != null && !_readingWindowState && !_viewModel.IsReadingWindowState && sender is Slider slider && (slider.IsMouseCaptureWithin || slider.IsKeyboardFocusWithin) && slider.DataContext is WindowInfo info)
+            if (_viewModel != null && !_readingWindowState && !_viewModel.IsReadingWindowState &&
+                sender is Slider slider && (slider.IsMouseCaptureWithin || slider.IsKeyboardFocusWithin ||
+                    slider is OpacitySlider { AutomationInput: true }) &&
+                slider.DataContext is WindowInfo info && CanOperate(info) && info.Opacity != (int)e.NewValue)
             {
                 System.Diagnostics.Debug.WriteLine($"[DEBUG] Slider changed for '{info.Title}' to {e.NewValue}");
                 SetTransparency(info.Handle, (int)e.NewValue);
@@ -774,7 +794,7 @@ namespace WindowSlu
             group.OpacityTarget = opacity;
             var result = new WindowOperationResult();
             foreach (var window in group.Windows)
-                if (SetTransparency(window.Handle, opacity)) result.Succeeded++; else result.Failed++;
+                ApplyOpacityToWindow(window, opacity, result);
             ShowOperationResult($"Group '{group.Name}' opacity", result);
             return result;
         }
@@ -829,7 +849,7 @@ namespace WindowSlu
         private void PersistThemeMode()
         {
             _settingsService.Settings.Theme = _themeService.Mode.ToString();
-            _viewModel.StatusText = _settingsService.SaveSettings()
+            _viewModel.StatusText = _settingsService.SavePreferences()
                 ? $"Theme: {_themeService.Describe()} (saved)" : _settingsService.LastError!;
             _viewModel.OperationDetails = string.Empty;
         }
@@ -923,6 +943,7 @@ namespace WindowSlu
             var result = new WindowOperationResult();
             foreach (var window in _viewModel.Windows.ToList())
             {
+                if (!CanOperate(window)) continue;
                 if (!_viewModel.WindowService.IsClickThrough(window.Handle)) continue;
                 if (_viewModel.WindowService.SetClickThrough(window.Handle, false)) result.Succeeded++;
                 else { result.Failed++; result.Details.Add($"'{window.Title}' is still click-through"); }
@@ -940,7 +961,7 @@ namespace WindowSlu
         private void TrayPreference_Click(object sender, RoutedEventArgs e)
         {
             // Bound check boxes already changed the setting; save it now so it survives a crash.
-            _viewModel.StatusText = _settingsService.SaveSettings()
+            _viewModel.StatusText = _settingsService.SavePreferences()
                 ? $"Tray: close button {(_settingsService.Settings.CloseToTray ? "hides to the tray" : "exits")}; start {(_settingsService.Settings.StartMinimized ? "hidden in the tray" : "with the window shown")} (saved)."
                 : _settingsService.LastError!;
         }
@@ -964,10 +985,7 @@ namespace WindowSlu
         {
             var result = new WindowOperationResult();
             foreach (var window in _viewModel.Windows.ToList())
-            {
-                if (SetTransparency(window.Handle, opacity)) result.Succeeded++;
-                else result.Failed++;
-            }
+                ApplyOpacityToWindow(window, opacity, result);
             ShowOperationResult($"Opacity {opacity}%", result);
         }
 
@@ -1211,6 +1229,13 @@ namespace WindowSlu
             if (name.Length == 0) { _viewModel.StatusText = "Enter a group name."; return; }
             var windows = _selectedWindowInfo == null ? Array.Empty<WindowInfo>() : new[] { _selectedWindowInfo };
             var group = _viewModel.GroupingService.CreateManualGroup(name, windows);
+            WindowFilterTextBox.Clear();
+            WindowTreeView.UpdateLayout();
+            if (WindowTreeView.ItemContainerGenerator.ContainerFromItem(group) is TreeViewItem row)
+            {
+                row.IsSelected = true;
+                row.BringIntoView();
+            }
             _viewModel.SelectedGroup = group;
             _viewModel.SelectedWindow = null; _selectedWindowInfo = null;
             _viewModel.StatusText = _viewModel.PresetService.SavePresets() ? $"Created group '{name}'" : _viewModel.PresetService.LastError!;
@@ -1247,9 +1272,11 @@ namespace WindowSlu
             _viewModel.StatusText = _viewModel.PresetService.LastError ?? $"Captured preset '{preset.Name}'";
         }
 
-        private void SavePreferences_Click(object sender, RoutedEventArgs e)
+        private void WheelPreferenceChanged(object sender, RoutedEventArgs e)
         {
-            _viewModel.StatusText = _settingsService.SaveSettings() ? "Preferences saved" : _settingsService.LastError!;
+            if (!IsLoaded || sender is not CheckBox box) return;
+            box.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateSource();
+            _viewModel.StatusText = _settingsService.SavePreferences() ? "Mouse wheel setting saved" : _settingsService.LastError!;
         }
 
         // --- Hotkey Event Handlers ---
@@ -1260,7 +1287,7 @@ namespace WindowSlu
                 // シンプルな編集ダイアログ
                 var dialog = new Window
                 {
-                    Title = $"Edit Hotkey for {setting.Action}",
+                    Title = $"Edit Hotkey for {setting.ActionLabel}",
                     Width = 300,
                     Height = 200,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -1292,8 +1319,8 @@ namespace WindowSlu
                 stackPanel.Children.Add(keyTextBox);
 
                 var buttonPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-                var okButton = new Button { Content = "OK", Width = 60, Margin = new Thickness(5, 0, 0, 0) };
-                var cancelButton = new Button { Content = "Cancel", Width = 60, Margin = new Thickness(5, 0, 0, 0) };
+                var okButton = new Button { Content = "OK", IsDefault = true, Width = 60, Margin = new Thickness(5, 0, 0, 0) };
+                var cancelButton = new Button { Content = "Cancel", IsCancel = true, Width = 60, Margin = new Thickness(5, 0, 0, 0) };
                 buttonPanel.Children.Add(okButton);
                 buttonPanel.Children.Add(cancelButton);
                 stackPanel.Children.Add(buttonPanel);
@@ -1310,23 +1337,22 @@ namespace WindowSlu
                     // 修飾キー単体は無視
                     if (key == Key.LeftShift || key == Key.RightShift ||
                         key == Key.LeftCtrl || key == Key.RightCtrl ||
-                        key == Key.LeftAlt || key == Key.RightAlt)
+                        key == Key.LeftAlt || key == Key.RightAlt || key == Key.LWin || key == Key.RWin)
                     {
                         return;
                     }
 
                     // 修飾キーなしのホットキーは無効化（a など単独キーで OS 全体をブロックしないため）
+                    if (key == Key.Tab || (modifiers == ModifierKeys.None && key is Key.Enter or Key.Escape)) return;
+                    args.Handled = true;
                     if (modifiers == ModifierKeys.None)
                     {
-                        _viewModel.StatusText = "Hotkeys must include Ctrl, Alt, or Shift.";
+                        instructionText.Text = "Include Ctrl, Alt, Shift or Win.";
                         return;
                     }
 
-                    var keyString = "";
-                    if ((modifiers & ModifierKeys.Control) != 0) keyString += "Ctrl+";
-                    if ((modifiers & ModifierKeys.Alt) != 0) keyString += "Alt+";
-                    if ((modifiers & ModifierKeys.Shift) != 0) keyString += "Shift+";
-                    keyString += key.ToString();
+                    var keyString = HotkeyText(modifiers, key);
+                    instructionText.Text = "Choose OK, then Save Hotkeys to apply.";
 
                     keyTextBox.Text = keyString;
                     setting.Keys = keyString;
@@ -1334,7 +1360,8 @@ namespace WindowSlu
                     setting.Key = key;
                 };
 
-                keyTextBox.KeyDown += keyDownHandler;
+                keyTextBox.PreviewKeyDown += keyDownHandler;
+                dialog.Loaded += (_, _) => keyTextBox.Focus();
 
                 okButton.Click += (s, args) =>
                 {
@@ -1349,7 +1376,7 @@ namespace WindowSlu
 
                 dialog.ShowDialog();
 
-                keyTextBox.KeyDown -= keyDownHandler;
+                keyTextBox.PreviewKeyDown -= keyDownHandler;
                 if (!accepted)
                 {
                     // Cancel or closing the dialog keeps the previous assignment.
@@ -1367,6 +1394,7 @@ namespace WindowSlu
         {
             HotkeySettingsList.Items.Refresh();
             if (!_settingsService.SaveSettings()) { _viewModel.StatusText = _settingsService.LastError!; return; }
+            ReleasePointerShortcut();
             if (_enableSystemHooks && _settingsService.Settings.HotkeysEnabled)
             {
                 if (_hotkeyService == null)
@@ -1377,9 +1405,9 @@ namespace WindowSlu
                 else
                 {
                     _hotkeyService.ReloadSettings();
-                    _viewModel.StatusText = _hotkeyService.LastRegistrationErrors.Count == 0
-                        ? "Hotkeys enabled and saved" : string.Join("; ", _hotkeyService.LastRegistrationErrors);
                 }
+                _viewModel.StatusText = _hotkeyService.LastRegistrationErrors.Count == 0
+                    ? "Hotkeys enabled and saved" : string.Join("; ", _hotkeyService.LastRegistrationErrors);
             }
             else
             {
@@ -1387,6 +1415,8 @@ namespace WindowSlu
                 HotkeyService.MarkGloballyOff(_settingsService.Settings.HotkeySettings);
                 _viewModel.StatusText = "Hotkeys disabled and saved";
             }
+            ConfigurePointerMenu();
+            OnPropertyChanged(nameof(RecoveryHint));
         }
 
         private void HotkeyEnabled_Click(object sender, RoutedEventArgs e)
@@ -1415,8 +1445,18 @@ namespace WindowSlu
         {
             var result = new WindowOperationResult();
             foreach (var window in _viewModel.GetOpacityTargets())
-                if (SetTransparency(window.Handle, opacity)) result.Succeeded++; else result.Failed++;
+                ApplyOpacityToWindow(window, opacity, result);
             ShowOperationResult($"{_viewModel.OpacityTargetDescription}: opacity {opacity}%", result);
+        }
+
+        private void ApplyOpacityToWindow(WindowInfo window, int opacity, WindowOperationResult result)
+        {
+            if (CanOperate(window) && SetTransparency(window.Handle, opacity)) result.Succeeded++;
+            else
+            {
+                result.Failed++;
+                result.Details.Add($"'{window.Title}': could not apply {opacity}%.");
+            }
         }
 
         // --- Display presets ---

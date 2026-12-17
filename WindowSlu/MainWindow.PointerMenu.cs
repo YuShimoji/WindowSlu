@@ -23,16 +23,23 @@ public partial class MainWindow
 
     private void PointerPreference_Click(object sender, RoutedEventArgs e)
     {
+        if (!IsLoaded || sender is not CheckBox box) return;
+        box.GetBindingExpression(CheckBox.IsCheckedProperty)?.UpdateSource();
         ConfigurePointerMenu();
-        if (!_settingsService.SaveSettings()) PointerStatus.Text = _settingsService.LastError;
+        if (!_settingsService.SavePreferences()) PointerStatus.Text = _settingsService.LastError;
+    }
+
+    private void ReleasePointerShortcut()
+    {
+        ClosePointerMenu();
+        if (_pointerRegistered) UnregisterHotKey(_hwnd, PointerMenuId);
+        _pointerRegistered = false;
     }
 
     private void ConfigurePointerMenu()
     {
         if (!_enableSystemHooks) return;
-        ClosePointerMenu();
-        if (_pointerRegistered) UnregisterHotKey(_hwnd, PointerMenuId);
-        _pointerRegistered = false;
+        ReleasePointerShortcut();
         if (!_settingsService.Settings.PointerMenuEnabled)
         {
             PointerStatus.Text = "Off";
@@ -42,6 +49,7 @@ public partial class MainWindow
         _pointerRegistered = RegisterHotKey(_hwnd, PointerMenuId, 0x4000 | 1 | 2, 'Q');
         PointerStatus.Text = !_pointerRegistered ? $"Ctrl+Alt+Q unavailable ({Marshal.GetLastWin32Error()})"
             : _settingsService.Settings.PointerMenuStaysOpen ? "Press once to open" : "Hold to open";
+        if (!_pointerRegistered) _viewModel.StatusText = PointerStatus.Text;
     }
 
     private void ShowPointerMenu()
@@ -105,7 +113,7 @@ public partial class MainWindow
     {
         if (PointerMenu.DataContext is not WindowInfo info || !IsCurrent(info)) return;
         ClickThroughButton_Click(sender, e);
-        PointerResult.Text = info.IsClickThrough ? "Ignoring clicks · Undo from tray" : "Clicks enabled";
+        PointerResult.Text = info.IsClickThrough ? RecoveryHint : "Clicks enabled";
     }
 
     private void Remember_Click(object sender, RoutedEventArgs e) => ChangePosition(sender, true);
@@ -142,7 +150,7 @@ public partial class MainWindow
             var entry = _viewModel.WindowService.CaptureBounds(info);
             if (entry == null) { Report("Restore the window to normal size before saving."); return; }
             positions[key] = entry;
-            if (!_settingsService.SaveSettings())
+            if (!_settingsService.SavePreferences())
             {
                 if (previous == null) positions.Remove(key);
                 else positions[key] = previous;

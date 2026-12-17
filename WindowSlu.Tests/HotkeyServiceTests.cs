@@ -13,6 +13,42 @@ public sealed class HotkeyServiceTests : IDisposable
     private SettingsService CreateSettings() => new(System.IO.Path.Combine(_directory, "settings.json"));
 
     [Fact]
+    public void SavingPreferencesDoesNotCommitPendingHotkeyChanges()
+    {
+        var service = CreateSettings();
+        service.Settings.HotkeysEnabled = true;
+        service.Settings.HotkeySettings[0].Key = Key.F9;
+        service.Settings.PointerMenuStaysOpen = true;
+        Assert.True(service.SavePreferences());
+        var saved = CreateSettings().Settings;
+        Assert.True(saved.PointerMenuStaysOpen);
+        Assert.False(saved.HotkeysEnabled);
+        Assert.Equal(Key.Up, saved.HotkeySettings[0].Key);
+        Assert.True(service.SaveSettings());
+        Assert.Equal(Key.F9, CreateSettings().Settings.HotkeySettings[0].Key);
+    }
+
+    [Fact]
+    public void RecoveryShowsOnlyTheAcceptedShortcutUntilTheNextRegistration()
+    {
+        var settings = CreateSettings();
+        var platform = new FakePlatform();
+        using var service = new HotkeyService(IntPtr.Zero, settings, null, platform);
+        var release = settings.Settings.HotkeySettings.Single(h => h.Action == HotkeyAction.ReleaseAllClickThrough);
+        Assert.Equal("Ctrl+Alt+Shift+Esc", service.ReleaseShortcut);
+        release.Key = Key.F8;
+        Assert.Equal("Ctrl+Alt+Shift+Esc", service.ReleaseShortcut);
+        platform.FailVirtualKey = (uint)KeyInterop.VirtualKeyFromKey(Key.F8);
+        service.ReloadSettings();
+        Assert.Null(service.ReleaseShortcut);
+        service.ReloadSettings();
+        Assert.Equal("Ctrl+Alt+Shift+F8", service.ReleaseShortcut);
+        release.IsEnabled = false;
+        service.ReloadSettings();
+        Assert.Null(service.ReleaseShortcut);
+    }
+
+    [Fact]
     public void ReloadRegistersRegularAndPresetHotkeys()
     {
         var settings = CreateSettings();

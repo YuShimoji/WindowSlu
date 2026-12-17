@@ -7,6 +7,14 @@ namespace WindowSlu.Models
 {
     public class ApplicationSettings
     {
+        internal ApplicationSettings WithSavedHotkeys(ApplicationSettings saved)
+        {
+            var copy = (ApplicationSettings)MemberwiseClone();
+            copy.HotkeysEnabled = saved.HotkeysEnabled;
+            copy.HotkeySettings = saved.HotkeySettings;
+            return copy;
+        }
+
         /// <summary>"System", "Light" or "Dark". Older files contain only "Light"/"Dark" and keep that choice.</summary>
         [JsonPropertyName("theme")]
         public string Theme { get; set; } = "System";

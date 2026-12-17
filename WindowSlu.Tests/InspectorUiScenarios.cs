@@ -58,6 +58,19 @@ internal static class InspectorUiScenarios
             var singleRow = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(single);
             Assert.False(((Border)singleRow.Template.FindName("Bd", singleRow)).IsVisible);
             Assert.True(((TreeViewItem)singleRow.ItemContainerGenerator.ContainerFromItem(outside)).IsVisible);
+            window.Width = 430; window.Height = 360;
+            var groups = (Expander)window.FindName("GroupPanel");
+            var bulk = (Expander)window.FindName("BulkPanel");
+            groups.IsExpanded = bulk.IsExpanded = true;
+            first.IsClickThrough = true; Pump(window);
+            Assert.True(((Button)window.FindName("ReleaseAllClickThroughButton")).IsVisible);
+            Assert.True(((ScrollViewer)window.FindName("WindowsToolbar")).ScrollableHeight > 0);
+            Assert.True(tree.ActualHeight > 32);
+            if (Environment.GetEnvironmentVariable("WINDOWSLU_RELIABILITY_RENDER_DIR") is { } compactPath)
+                RenderEvidence(app, window, compactPath, "compact-recovery");
+            first.IsClickThrough = false;
+            groups.IsExpanded = bulk.IsExpanded = false;
+            window.Width = 525; window.Height = 700; Pump(window);
             var groupItem = (TreeViewItem)tree.ItemContainerGenerator.ContainerFromItem(group)!;
             groupItem.IsExpanded = true; Pump(window);
             var firstItem = (TreeViewItem)groupItem.ItemContainerGenerator.ContainerFromItem(first)!;
@@ -113,6 +126,12 @@ internal static class InspectorUiScenarios
             Assert.Same(first, popup.Child.GetValue(FrameworkElement.DataContextProperty));
             var quick = Visuals<Slider>(popup.Child).Single();
             Assert.Equal((10d, 100d), (quick.Minimum, quick.Maximum));
+            var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(quick)!;
+            var range = (System.Windows.Automation.Provider.IRangeValueProvider)peer.GetPattern(System.Windows.Automation.Peers.PatternInterface.RangeValue)!;
+            range.SetValue(70); Pump(window);
+            Assert.InRange(native.GetTransparency(a.Handle), 69, 71);
+            Assert.Equal(640, native.GetWindowPosition(b.Handle).Width);
+            range.SetValue(100); Pump(window);
             Assert.True(quick.Focus());
             Slider.DecreaseLarge.Execute(null, quick); Pump(window);
             Assert.InRange(native.GetTransparency(a.Handle), 89, 91);
@@ -269,6 +288,13 @@ internal static class InspectorUiScenarios
                 }
                 app.UseTheme(Theme.Dark); window.Width = 525;
             }
+            tabs.SelectedIndex = 0;
+            for (int i = 0; i < 150; i++)
+                vm.Windows.Add(new WindowInfo { Handle = new IntPtr(1_000_000 + i), ProcessName = $"Load{i}", Title = $"Load window {i}" });
+            vm.GroupingService.UpdateGroups(vm.Windows);
+            Pump(window);
+            search.Text = "Load window 149"; Pump(window);
+            Assert.Single(tree.Items.Cast<object>());
         }
         finally
         {

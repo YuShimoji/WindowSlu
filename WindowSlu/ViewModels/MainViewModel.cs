@@ -149,6 +149,7 @@ namespace WindowSlu.ViewModels
                     OnPropertyChanged();
                     _filteredWindows.Refresh();
                     OnPropertyChanged(nameof(IsSearching));
+                    NotifyOperationTargetsChanged();
                     OnPropertyChanged(nameof(SearchResultSummary));
                 }
             }
@@ -210,8 +211,9 @@ namespace WindowSlu.ViewModels
             : SelectedGroup != null ? SelectedGroup.Windows.ToList() : Array.Empty<WindowInfo>();
         public string SelectionDescription => SelectedWindow != null ? $"Window '{SelectedWindow.Title}' (1)"
             : SelectedGroup != null ? $"Group '{SelectedGroup.Name}' ({SelectedGroup.Windows.Count})" : "No selection";
-        public string OpacityTargetDescription => ApplyToAllWindows ? $"All managed windows ({Windows.Count})" : SelectionDescription;
-        public string ResetAllDescription => $"Reset all managed windows ({Windows.Count}) to 100%";
+        private string SearchScope => IsSearching ? " · Includes windows hidden by search" : "";
+        public string OpacityTargetDescription => ApplyToAllWindows ? $"All managed windows ({Windows.Count}){SearchScope}" : SelectionDescription;
+        public string ResetAllDescription => $"Reset all managed windows ({Windows.Count}) to 100%{SearchScope}";
         public bool CanApplyOpacity => GetOpacityTargets().Count > 0;
         private WindowPreset? _selectedPreset;
         public WindowPreset? SelectedPreset
@@ -238,7 +240,7 @@ namespace WindowSlu.ViewModels
                 int count = candidates.Where(w => PresetService.MatchesTargetFilter(SelectedPreset, w)).Select(w => w.Handle).Distinct().Count();
                 string group = string.IsNullOrWhiteSpace(SelectedPreset.TargetGroupId) ? "any group"
                     : WindowGroups.FirstOrDefault(g => g.Id == SelectedPreset.TargetGroupId)?.Name ?? SelectedPreset.TargetGroupId;
-                return $"{(SelectedWindow == null && SelectedGroup == null ? "All managed windows" : SelectionDescription)}; process: {(string.IsNullOrWhiteSpace(SelectedPreset.TargetProcessName) ? "any" : SelectedPreset.TargetProcessName)}; group: {group}; matches: {count}";
+                return $"{(SelectedWindow == null && SelectedGroup == null ? "All managed windows" + SearchScope : SelectionDescription)}; process: {(string.IsNullOrWhiteSpace(SelectedPreset.TargetProcessName) ? "any" : SelectedPreset.TargetProcessName)}; group: {group}; matches: {count}";
             }
         }
         public void NotifyOperationTargetsChanged()
@@ -298,7 +300,7 @@ namespace WindowSlu.ViewModels
         {
             get
             {
-                var titles = Windows.Where(w => w.IsClickThrough).Select(w => $"'{w.Title}'").ToList();
+                var titles = Windows.Where(w => w.IsClickThrough).Select(w => $"'{(w.Title.Length > 46 ? w.Title[..45] + "…" : w.Title)}'").ToList();
                 if (titles.Count == 0) return string.Empty;
                 string names = titles.Count <= 2 ? string.Join(", ", titles) : $"{titles[0]}, {titles[1]} and {titles.Count - 2} more";
                 return titles.Count == 1
@@ -380,6 +382,12 @@ namespace WindowSlu.ViewModels
                         foreach (var window in newWindows)
                         {
                             var existing = Windows.FirstOrDefault(w => w.Handle == window.Handle);
+                            if (existing != null && existing.ProcessId != window.ProcessId)
+                            {
+                                if (SelectedWindow == existing) SelectedWindow = null;
+                                Windows.Remove(existing);
+                                existing = null;
+                            }
                             if (existing == null)
                             {
                                 window.Opacity = WindowService.GetTransparency(window.Handle);

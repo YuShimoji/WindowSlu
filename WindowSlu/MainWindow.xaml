@@ -16,6 +16,7 @@
         ResizeMode="CanResize" ToolTipService.InitialShowDelay="750">
 
     <Window.Resources>
+        <converters:HasSelectionConverter x:Key="HasSelection"/>
         <BooleanToVisibilityConverter x:Key="VisibleWhenTrue"/>
         <Style TargetType="ToolTip">
             <Setter Property="MaxWidth" Value="260"/>
@@ -236,7 +237,7 @@
         <!-- Click-through: while on, the window ignores the mouse, so ON is shown in the warning colour. -->
         <Style x:Key="ClickThroughToggleButtonStyle" TargetType="ToggleButton" BasedOn="{StaticResource IconToggleButtonStyle}">
             <Setter Property="Content" Value="&#xE7C9;"/>
-            <Setter Property="ToolTip" Value="Click-through: OFF. When ON you cannot click this window. Undo here or Ctrl+Alt+Shift+Esc."/>
+            <Setter Property="ToolTip" Value="Click-through: OFF. When ON you cannot click this window. Undo here or from the tray."/>
             <Setter Property="AutomationProperties.Name" Value="Click-through (off)"/>
             <Style.Triggers>
                 <Trigger Property="IsChecked" Value="True">
@@ -518,7 +519,7 @@
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="{Binding Opacity, StringFormat={}{0}%}" FontSize="18" FontWeight="Bold"
                                        Width="60" TextAlignment="Right" Foreground="{DynamicResource AccentColor}"/>
-                            <Slider Style="{StaticResource RowOpacitySliderStyle}" Value="{Binding Opacity, Mode=OneWay}"
+                            <controls:OpacitySlider Style="{StaticResource RowOpacitySliderStyle}" Value="{Binding Opacity, Mode=OneWay}"
                                     ValueChanged="PointerOpacityChanged" AutomationProperties.Name="Opacity"/>
                         </DockPanel>
                         <WrapPanel Margin="0,8">
@@ -536,12 +537,13 @@
             <!-- Main Content -->
             <TabControl MaxWidth="850" x:Name="MainTabs" Grid.Row="1" Style="{DynamicResource ThemedTabControlStyle}">
                 <TabItem Header="Windows" Style="{DynamicResource ThemedTabItemStyle}">
-                    <Grid TextElement.Foreground="{DynamicResource ForegroundColor}">
+                    <Grid TextElement.Foreground="{DynamicResource ForegroundColor}" SizeChanged="WindowsPage_SizeChanged">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
+                        <ScrollViewer x:Name="WindowsToolbar" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Margin="14,8,14,5">
                             <DockPanel>
                                 <Expander DockPanel.Dock="Right" x:Name="GroupPanel" Header="Groups" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource ForegroundColor}"/>
@@ -593,13 +595,14 @@
                             <WrapPanel>
                                 <CheckBox x:Name="AllOpacityTargets" Content="All windows" IsChecked="{Binding ApplyToAllWindows}" VerticalAlignment="Center" Margin="0,0,10,0" MinHeight="28" AutomationProperties.Name="Apply opacity to all managed windows"/>
                                 <Button x:Name="ApplyOpacityButton" Click="SetAllTo80Percent_Click" Style="{StaticResource SettingsButtonStyle}" MinWidth="80" IsEnabled="{Binding CanApplyOpacity}" Content="{Binding BulkOpacityPercent}" ContentStringFormat="Apply {0}%" AutomationProperties.Name="Apply displayed opacity to described targets"/>
-                                <Button x:Name="ResetAllOpacityButton" Click="SetAllTo100Percent_Click" Style="{StaticResource SettingsButtonStyle}" Content="All 100%" ToolTip="{Binding ResetAllDescription}" AutomationProperties.Name="{Binding ResetAllDescription}"/>
+                                <Button x:Name="ResetAllOpacityButton" Click="SetAllTo100Percent_Click" Style="{StaticResource SettingsButtonStyle}" Content="Reset all to 100%" ToolTip="{Binding ResetAllDescription}" AutomationProperties.Name="{Binding ResetAllDescription}"/>
                             </WrapPanel>
                             <controls:IntegerEditor x:Name="BulkOpacityEditor" Label="Bulk opacity" IsSetting="True" Minimum="10" IsDeferred="True" Value="{Binding BulkOpacityPercent, Mode=OneWay}" ValueRequested="BulkValueRequested" AutomationProperties.Name="Bulk opacity percent"/>
-                            <TextBlock Text="{Binding OpacityTargetDescription}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            <TextBlock Text="{Binding OpacityTargetDescription}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,0"/>
                             <TextBlock Text="{Binding ResetAllDescription}" TextWrapping="Wrap" Foreground="{DynamicResource MutedForegroundColor}" FontSize="11"/>
                             </StackPanel>
                         </StackPanel>
+                        </ScrollViewer>
                         <Grid x:Name="WindowsBody" Grid.Row="1">
                             <DockPanel Grid.Row="0" Grid.Column="0">
                                 <!-- Stays visible while any listed window ignores clicks, so the way back is always one click away. -->
@@ -724,7 +727,7 @@
                                                 </Border>
                                                 <TextBlock Text="{Binding Title}"  TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontWeight="SemiBold"/>
                                             </DockPanel>
-                                            <Slider x:Name="RowOpacitySlider" Grid.Column="2" MinWidth="72" MaxWidth="168" Margin="6,0,6,0" Style="{StaticResource RowOpacitySliderStyle}"
+                                            <controls:OpacitySlider x:Name="RowOpacitySlider" Grid.Column="2" MinWidth="72" MaxWidth="168" Margin="6,0,6,0" Style="{StaticResource RowOpacitySliderStyle}"
                                                     Value="{Binding Opacity, Mode=OneWay}" ValueChanged="OpacitySlider_ValueChanged"
                                                     AutomationProperties.Name="Quick opacity" ToolTip="Opacity · 10–100%"/>
                                             <StackPanel Orientation="Horizontal" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
@@ -897,10 +900,10 @@
                                     <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
                                 </ComboBox>
                                 <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal">
-                                    <Button Content="Apply" Click="ApplyPreset_Click" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
+                                    <Button Content="Apply" Click="ApplyPreset_Click" IsEnabled="{Binding SelectedItem, ElementName=PresetComboBox, Converter={StaticResource HasSelection}}" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
                                     <Button Content="Capture" Click="CapturePreset_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="Capture the selected window or group from Windows"/>
                                     <Button Content="New" Click="NewPreset_Click" Style="{StaticResource SettingsButtonStyle}" Width="60"/>
-                                    <Button Content="Delete" Click="DeletePreset_Click" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
+                                    <Button Content="Delete" Click="DeletePreset_Click" IsEnabled="{Binding SelectedItem, ElementName=PresetComboBox, Converter={StaticResource HasSelection}}" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
                                 </StackPanel>
                             </Grid>
                             <TextBlock Text="{Binding PresetTargetDescription}" TextWrapping="Wrap" Foreground="{DynamicResource ForegroundColor}" Margin="0,6,0,4"/>
@@ -910,7 +913,7 @@
 
                         <!-- プリセット設定 -->
                         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                            <StackPanel DataContext="{Binding ElementName=PresetComboBox, Path=SelectedItem}">
+                            <StackPanel IsEnabled="{Binding SelectedItem, ElementName=PresetComboBox, Converter={StaticResource HasSelection}}" DataContext="{Binding ElementName=PresetComboBox, Path=SelectedItem}">
                                 <TextBlock Text="Preset Settings" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundColor}" Margin="0,10,0,10"/>
 
                                 <Grid Margin="0,5">
@@ -986,8 +989,7 @@
                                         <ColumnDefinition Width="100"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="Opacity:" VerticalAlignment="Center" Foreground="{DynamicResource ForegroundColor}"/>
-                                    <StackPanel Grid.Column="1">
+                                    <StackPanel Grid.ColumnSpan="2">
                                         <controls:IntegerEditor Label="Preset opacity" IsSetting="True" Minimum="10" IsDeferred="True" Value="{Binding Opacity, Mode=OneWay, TargetNullValue=100}" ValueRequested="PresetValueRequested" AutomationProperties.Name="Preset opacity percent"/>
                                     </StackPanel>
                                 </Grid>
@@ -1055,9 +1057,9 @@
                                     <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}"/></DataTemplate></ComboBox.ItemTemplate>
                                 </ComboBox>
                                 <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal">
-                                    <Button Content="Restore" Click="RestoreLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="Restore the selected layout"/>
+                                    <Button Content="Restore" Click="RestoreLayout_Click" IsEnabled="{Binding SelectedItem, ElementName=LayoutComboBox, Converter={StaticResource HasSelection}}" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="Restore the selected layout"/>
                                     <Button Content="Capture" Click="CaptureLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70" ToolTip="Save the current arrangement as a new layout"/>
-                                    <Button Content="Delete" Click="DeleteLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
+                                    <Button Content="Delete" Click="DeleteLayout_Click" IsEnabled="{Binding SelectedItem, ElementName=LayoutComboBox, Converter={StaticResource HasSelection}}" Style="{StaticResource SettingsButtonStyle}" Width="70"/>
                                 </StackPanel>
                             </Grid>
                             <Button x:Name="UndoLayoutButton" Content="{Binding LayoutService.UndoDescription}" IsEnabled="{Binding LayoutService.CanUndoDeletion}" Click="UndoLayoutDelete_Click" Style="{StaticResource SettingsButtonStyle}" HorizontalAlignment="Left" Margin="0,6,0,0"/>
@@ -1067,7 +1069,7 @@
                         <!-- レイアウト詳細 -->
                         <Border Grid.Row="1" Background="{DynamicResource CardBackgroundColor}" CornerRadius="4" Padding="10">
                             <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <StackPanel DataContext="{Binding ElementName=LayoutComboBox, Path=SelectedItem}">
+                                <StackPanel IsEnabled="{Binding SelectedItem, ElementName=LayoutComboBox, Converter={StaticResource HasSelection}}" DataContext="{Binding ElementName=LayoutComboBox, Path=SelectedItem}">
                                     <TextBlock Text="Layout Details" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,10"/>
 
                                     <Grid Margin="0,5">
@@ -1101,7 +1103,7 @@
 
                                     <!-- ウィンドウエントリ一覧 -->
                                     <TextBlock Text="Window Entries" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,15,0,5"/>
-                                    <ItemsControl ItemsSource="{Binding Entries}" MaxHeight="200">
+                                    <ItemsControl ItemsSource="{Binding Entries}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
                                                 <Border BorderBrush="{DynamicResource BorderColor}" BorderThickness="0,0,0,1" Padding="5,3">
@@ -1130,7 +1132,7 @@
 
                         <!-- 操作ボタン -->
                         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
-                            <Button Content="Update" Click="UpdateLayout_Click" Style="{StaticResource SettingsButtonStyle}" Width="80" ToolTip="Replace the selected layout with the current arrangement"/>
+                            <Button Content="Update" Click="UpdateLayout_Click" IsEnabled="{Binding SelectedItem, ElementName=LayoutComboBox, Converter={StaticResource HasSelection}}" Style="{StaticResource SettingsButtonStyle}" Width="80" ToolTip="Replace the selected layout with the current arrangement"/>
                             <Button Content="Save All" Click="SaveLayouts_Click" Style="{StaticResource SettingsButtonStyle}" Width="80"/>
                         </StackPanel>
                     </Grid>
@@ -1239,7 +1241,7 @@
                             <TextBlock Text="Appearance" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,10"/>
                             <WrapPanel Margin="0,5,0,2">
                 <Button Content="&#xE793;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" x:Name="ThemeToggleButton" Click="ThemeToggleButton_Click" ToolTip="Switch between Light and Dark" AutomationProperties.Name="Switch between Light and Dark"/>
-                <Button Content="&#xE8A0;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" Click="TrayButton_Click" ToolTip="Minimize to Tray"/>
+                <Button Content="&#xE8A0;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource TitleBarButtonStyle}" Click="TrayButton_Click" ToolTip="Minimize to Tray" AutomationProperties.Name="Minimize to Tray"/>
 
                                 <TextBlock Text="Theme:" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                 <RadioButton x:Name="ThemeSystemRadio" GroupName="ThemeMode" Content="System" Tag="{x:Static services:ThemePreference.System}" Checked="ThemePreference_Checked" Margin="0,0,14,0" AutomationProperties.Name="Theme follows Windows"/>
@@ -1248,27 +1250,26 @@
                             </WrapPanel>
                             <TextBlock x:Name="ThemeStatusText" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,0,0,15"/>
 
-                            <CheckBox Content="Ctrl+Alt+Q · Window under pointer" IsChecked="{Binding SettingsService.Settings.PointerMenuEnabled}" Click="PointerPreference_Click"/>
-                            <CheckBox Content="Keep open until Esc or outside click" Margin="20,6,0,2" IsChecked="{Binding SettingsService.Settings.PointerMenuStaysOpen}" Click="PointerPreference_Click"/>
+                            <CheckBox Content="Ctrl+Alt+Q · Window under pointer" IsChecked="{Binding SettingsService.Settings.PointerMenuEnabled}" Checked="PointerPreference_Click" Unchecked="PointerPreference_Click"/>
+                            <CheckBox Content="Keep open until Esc or outside click" Margin="20,6,0,2" IsChecked="{Binding SettingsService.Settings.PointerMenuStaysOpen}" Checked="PointerPreference_Click" Unchecked="PointerPreference_Click"/>
                             <TextBlock x:Name="PointerStatus" Foreground="{DynamicResource MutedForegroundColor}" TextWrapping="Wrap"/>
-                            <CheckBox Content="Ctrl+MouseWheel adjusts window opacity" IsChecked="{Binding SettingsService.Settings.MouseWheelOpacityEnabled}" Foreground="{DynamicResource ForegroundColor}" Margin="0,15,0,5"/>
-                            <Button Content="Save Preferences" Click="SavePreferences_Click" Style="{StaticResource SettingsButtonStyle}" HorizontalAlignment="Left"/>
+                            <CheckBox Content="Ctrl+MouseWheel adjusts window opacity" Checked="WheelPreferenceChanged" Unchecked="WheelPreferenceChanged" IsChecked="{Binding SettingsService.Settings.MouseWheelOpacityEnabled}" Foreground="{DynamicResource ForegroundColor}" Margin="0,15,0,5"/>
                             <TextBlock Text="Tray and startup" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundColor}" Margin="0,20,0,10"/>
                             <CheckBox x:Name="CloseToTrayCheck" Content="Close button (×) hides WindowSlu to the tray" IsChecked="{Binding SettingsService.Settings.CloseToTray}" Click="TrayPreference_Click" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,5" AutomationProperties.Name="Close button hides to the tray"/>
                             <CheckBox x:Name="StartMinimizedCheck" Content="Start hidden in the tray" IsChecked="{Binding SettingsService.Settings.StartMinimized}" Click="TrayPreference_Click" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,5" AutomationProperties.Name="Start hidden in the tray"/>
                             <CheckBox x:Name="StartWithWindowsCheck" Content="Start with Windows (this user)" Click="StartWithWindows_Click" Foreground="{DynamicResource ForegroundColor}" Margin="0,0,0,2" AutomationProperties.Name="Start with Windows"/>
                             <TextBlock x:Name="StartupStatusText" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}" Margin="20,0,0,4"/>
                             <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedForegroundColor}" Margin="0,4,0,0"
-                                       Text="If a click-through window blocks the screen: tray menu → Release all click-through, or the ReleaseAllClickThrough hotkey when global hotkeys are on (default Ctrl+Alt+Shift+Esc)."/>
+                                       Text="{Binding RecoveryHint, RelativeSource={RelativeSource AncestorType=Window}}"/>
                             <TextBlock Text="Hotkeys" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ForegroundColor}" Margin="0,20,0,10"/>
-                            <CheckBox Content="Enable global hotkeys"
+                            <CheckBox Content="Enable global hotkeys · Save Hotkeys to apply"
                                       IsChecked="{Binding SettingsService.Settings.HotkeysEnabled}"
                                       Margin="0,0,0,10"
                                       Foreground="{DynamicResource ForegroundColor}"/>
                             <ItemsControl x:Name="HotkeySettingsList" ItemsSource="{Binding SettingsService.Settings.HotkeySettings}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border BorderBrush="{DynamicResource BorderColor}" BorderThickness="1" Margin="0,0,0,10" Padding="10" CornerRadius="5">
+                                        <Border BorderBrush="{DynamicResource BorderColor}" BorderThickness="0,0,0,1" Padding="4,9">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto"/>
@@ -1280,7 +1281,7 @@
                                                     <ColumnDefinition Width="Auto"/>
                                                 </Grid.ColumnDefinitions>
 
-                                                <CheckBox Content="{Binding Action}" IsChecked="{Binding IsEnabled}" Click="HotkeyEnabled_Click" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource ForegroundColor}"/>
+                                                <CheckBox Content="{Binding ActionLabel}" IsChecked="{Binding IsEnabled}" Click="HotkeyEnabled_Click" Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{DynamicResource ForegroundColor}"/>
 
                                                 <TextBox AutomationProperties.Name="Keys" Text="{Binding Keys, Mode=OneWay}" Grid.Column="1" IsReadOnly="True" VerticalAlignment="Center" Margin="0,0,10,0"/>
 
@@ -1352,7 +1353,7 @@
                             <Run Text="Hold Ctrl+Alt+Q over a window for quick controls. Enable Keep open in Settings for single-press use. Remember saves one normal position and size per application. Restore applies it to this window only."/><LineBreak/><LineBreak/>
                             <Run Text="Open Groups, enter a name and choose New Group. The selected window is added. Drag window rows onto group headers to move them. Rename and Delete Group apply to the selected manual group."/><LineBreak/><LineBreak/>
                             <Run Text="Split group: select a group with at least two windows. Side by Side makes equal columns; Stacked makes equal rows on the first window's monitor work area. Other groups are left in place. Maximized/minimized windows are restored first. Size restrictions are reported as failures."/><LineBreak/><LineBreak/>
-                            <Run Text="Opacity: select a window or group, or explicitly check All windows. All 100% always resets every managed window. Search filters the list. Select a row for position and size. Presets: Capture saves current settings. Target Process and Group always limit the application, including tray menus and hotkeys. A selection narrows these filters. Save Presets saves both presets and groups."/><LineBreak/><LineBreak/>
+                            <Run Text="Opacity: select a window or group, or explicitly check All windows. Reset all to 100% affects every managed window. Search filters the list. Select a row for position and size. Presets: Capture saves current settings. Target Process and Group always limit the application, including tray menus and hotkeys. A selection narrows these filters. Save Presets saves both presets and groups."/><LineBreak/><LineBreak/>
                             <Run Text="Delete: use the named Undo button to restore and save the latest deleted item; repeated Undo restores earlier deletions during this session. Layouts: Capture saves the current arrangement. Restore skips ambiguous matches and reports missing or failed windows. Open History for details."/><LineBreak/><LineBreak/>
                             <Run Text="Display: Capture current saves the resolution, refresh rate, scale and HDR of every display as a preset. Change the values, then switch with Apply, the tray menu or the preset's hotkey. With &quot;Ask to keep the change&quot; on, the change is reverted after 15 seconds without an answer. Restore previous (Ctrl+Alt+Shift+R by default) goes back to the settings before the latest preset, also after a restart."/><LineBreak/><LineBreak/>
                             <Run Text="Shortcuts: enable Hotkeys in Settings and save. Ctrl+MouseWheel changes opacity while enabled; turn it off in Settings to use another application's zoom."/><LineBreak/><LineBreak/>
@@ -1382,7 +1383,7 @@
 
                             <TextBlock Text="■ Click-through" FontWeight="Bold" Margin="0,10,0,5"/>
                             <TextBlock Text="• Click the pointer icon on a window row to let clicks pass through that window. While on, the window ignores the mouse: its icon turns orange, the row says &quot;ignores clicks&quot;, and a warning bar above the list shows a &quot;Make all clickable&quot; button." TextWrapping="Wrap"/>
-                            <TextBlock Text="• To undo: click the orange icon again, Undo in the notification, &quot;Make all clickable&quot;, tray menu → Release all click-through, or Ctrl + Alt + Shift + Esc. Hotkey to toggle (default): Ctrl + Alt + Shift + C." TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding RecoveryHint, RelativeSource={RelativeSource AncestorType=Window}}" TextWrapping="Wrap"/>
                             <TextBlock Text="• Opacity never goes below 10%, so a window cannot become invisible while still catching clicks." TextWrapping="Wrap"/>
 
                             <TextBlock Text="■ Display presets" FontWeight="Bold" Margin="0,10,0,5"/>

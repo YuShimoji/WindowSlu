@@ -54,7 +54,9 @@ internal static class ToggleClarityUiScenarios
                 Assert.Contains("OFF", toggle.ToolTip?.ToString() ?? "", StringComparison.Ordinal);
             }
             Assert.Contains("cannot click this window", through.ToolTip!.ToString());
-            Assert.Contains("Ctrl+Alt+Shift+Esc", through.ToolTip!.ToString());
+            Assert.DoesNotContain("Ctrl+Alt+Shift+Esc", through.ToolTip!.ToString());
+            Assert.Contains("tray", window.RecoveryHint);
+            Assert.DoesNotContain("Ctrl+", window.RecoveryHint);
             Assert.False(badge.IsVisible); Assert.False(bar.IsVisible);
 
             // Hover must not look like ON: in the shared style the IsChecked trigger comes after IsMouseOver, so ON wins.
@@ -89,6 +91,7 @@ internal static class ToggleClarityUiScenarios
             Assert.Contains("'Fixture overlay'", ((TextBlock)window.FindName("ClickThroughWarningText")).Text);
             var record = vm.History.Latest!;
             Assert.StartsWith("Click-through ON: 'Fixture overlay' now ignores mouse clicks", record.Message);
+            Assert.DoesNotContain("Ctrl+", record.Message);
             Assert.True(record.CanUndo); Assert.False(record.IsFailure);
             Assert.Equal(OperationHistory.LongToast, OperationHistory.ToastDuration(record));
             Assert.True(record.RunUndo()); Pump(window);

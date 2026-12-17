@@ -57,6 +57,21 @@ internal static class ResidentUiScenarios
             HandleHotkey(window, new HotkeySetting { Action = HotkeyAction.ReleaseAllClickThrough });
             vm.CommitReport();
             Assert.Equal("Release click-through: no managed window was click-through.", vm.History.Latest!.Message);
+            // Use the real menu items without registering a shell icon or affecting other apps.
+            var tray = (ContextMenu)typeof(MainWindow).GetMethod("CreateTrayMenu",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;
+            void Choose(string header) => tray.Items.OfType<MenuItem>().Single(x => Equals(x.Header, header))
+                .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            first.IsClickThrough = true; // Already cleared externally, stale in the list.
+            Assert.True(native.SetClickThrough(b.Handle, true));
+            Choose("Release all click-through");
+            Assert.False(first.IsClickThrough);
+            Assert.False(native.IsClickThrough(b.Handle));
+            Assert.True(native.IsClickThrough(unmanaged.Handle));
+            Assert.True(native.SetTransparency(a.Handle, 50));
+            Choose("Reset all to 100%");
+            Assert.Equal(100, native.GetTransparency(a.Handle));
+            Assert.Equal(100, first.Opacity);
             // A window that refuses: reported as a failure with its title, and its shown state is the actual one.
             Assert.True(native.SetClickThrough(b.Handle, true)); native.RejectHandle = b.Handle;
             window.ReleaseAllClickThrough(); vm.CommitReport();

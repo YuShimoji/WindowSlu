@@ -185,15 +185,14 @@ namespace WindowSlu.Services
         public virtual ObservableCollection<WindowInfo> GetAllWindows()
         {
             var windows = new ObservableCollection<WindowInfo>();
-            var selfProcessId = Process.GetCurrentProcess().Id;
+            var selfProcessId = Environment.ProcessId;
 
             EnumWindows((hWnd, lParam) =>
             {
                 if (!IsWindowVisible(hWnd) || GetWindowTextLength(hWnd) == 0)
                     return true;
 
-                GetWindowThreadProcessId(hWnd, out uint processId);
-                if (processId == selfProcessId)
+                if (GetWindowThreadProcessId(hWnd, out uint processId) == 0 || processId == 0 || processId == selfProcessId)
                     return true;
 
                 // Filter out tool windows
@@ -205,29 +204,36 @@ namespace WindowSlu.Services
                 if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out bool isCloaked, Marshal.SizeOf<bool>()) == 0 && isCloaked)
                     return true;
 
-                Process p = Process.GetProcessById((int)processId);
-
-                if (_processNameBlocklist.Contains(p.ProcessName))
-                    return true;
-
-                var sb = new StringBuilder(256);
-                GetWindowText(hWnd, sb, sb.Capacity);
-
+                // A process can exit during EnumWindows. Never let that race escape the native callback.
                 string fileDescription;
                 ImageSource? icon = null;
                 try
                 {
-                    string processPath = p.MainModule?.FileName ?? "";
-                    fileDescription = p.MainModule?.FileVersionInfo.FileDescription ?? p.ProcessName;
-                    if (!string.IsNullOrEmpty(processPath))
+                    using var process = Process.GetProcessById((int)processId);
+                    fileDescription = process.ProcessName;
+                    if (_processNameBlocklist.Contains(fileDescription)) return true;
+                    try
                     {
-                        icon = GetIconForFile(processPath);
+                        var module = process.MainModule;
+                        if (module != null)
+                        {
+                            fileDescription = module.FileVersionInfo.FileDescription ?? fileDescription;
+                            icon = GetIconForFile(module.FileName);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Protected processes can still be listed by process name.
                     }
                 }
-                catch
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
-                    fileDescription = p.ProcessName;
+                    return true;
                 }
+
+                var sb = new StringBuilder(256);
+                if (GetWindowText(hWnd, sb, sb.Capacity) == 0 ||
+                    GetWindowThreadProcessId(hWnd, out var owner) == 0 || owner != processId) return true;
 
                 windows.Add(new WindowInfo
                 {

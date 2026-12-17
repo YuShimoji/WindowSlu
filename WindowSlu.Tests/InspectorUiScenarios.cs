@@ -116,9 +116,9 @@ internal static class InspectorUiScenarios
             void PressShortcut(IntPtr handle, bool down = true) => typeof(MainWindow)
                 .GetMethod("ShowPointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(window, new object[] { handle, down });
-            void UpdateShortcut(bool down, int milliseconds) => typeof(MainWindow)
+            void UpdateShortcut(bool down, int milliseconds, bool escape = false) => typeof(MainWindow)
                 .GetMethod("UpdatePointerMenu", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(window, new object[] { down, false, TimeSpan.FromMilliseconds(milliseconds) });
+                .Invoke(window, new object[] { down, escape, TimeSpan.FromMilliseconds(milliseconds) });
 
             PressShortcut(a.Handle, false); // a queued message delivered after key-up
             UpdateShortcut(true, 300);
@@ -144,6 +144,14 @@ internal static class InspectorUiScenarios
             Assert.False(popup.IsOpen);
 
             vm.SettingsService.Settings.PointerMenuStaysOpen = true;
+            for (int i = 0; i < 20; i++)
+            {
+                PressShortcut(a.Handle, false); Pump(window);
+                Assert.True(popup.IsOpen);
+                UpdateShortcut(false, 0, escape: true); Pump(window);
+                Assert.False(popup.IsOpen);
+                Assert.IsNotType<WindowInfo>(popup.DataContext);
+            }
             PressShortcut(a.Handle, false); Pump(window);
             Assert.True(popup.IsOpen);
             Assert.Same(first, popup.Child.GetValue(FrameworkElement.DataContextProperty));

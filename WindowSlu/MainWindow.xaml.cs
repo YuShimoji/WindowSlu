@@ -35,9 +35,6 @@ namespace WindowSlu
         private IntPtr _hwnd;
 
         private Hardcodet.Wpf.TaskbarNotification.TaskbarIcon? MyNotifyIcon;
-        private ContextMenu? _contextMenu;
-        private MenuItem? _showMenuItem;
-        private MenuItem? _exitMenuItem;
         private readonly MainViewModel _viewModel;
         private DispatcherTimer? _indicatorTimer;
 
@@ -365,64 +362,7 @@ namespace WindowSlu
                 MyNotifyIcon = (Hardcodet.Wpf.TaskbarNotification.TaskbarIcon)FindResource("NotifyIcon");
                 if (MyNotifyIcon != null)
                 {
-                    _contextMenu = new ContextMenu();
-
-                    // Show
-                    _showMenuItem = new MenuItem { Header = "Show WindowSlu" };
-                    _showMenuItem.Click += ShowMenuItem_Click;
-                    _contextMenu.Items.Add(_showMenuItem);
-
-                    _contextMenu.Items.Add(new Separator());
-
-                    // Emergency: reachable even when a click-through window covers WindowSlu.
-                    var releaseItem = new MenuItem { Header = "Release all click-through" };
-                    releaseItem.Click += (s, e) => ReleaseAllClickThrough();
-                    _contextMenu.Items.Add(releaseItem);
-                    var resetItem = new MenuItem { Header = "Reset all to 100%" };
-                    resetItem.Click += (s, e) => SetAllWindowsOpacity(100);
-                    _contextMenu.Items.Add(resetItem);
-
-                    // Quick Opacity
-                    var opacityMenu = new MenuItem { Header = "Set All Opacity" };
-                    var opacity100 = new MenuItem { Header = "100% (Opaque)" };
-                    opacity100.Click += (s, e) => SetAllWindowsOpacity(100);
-                    var opacity80 = new MenuItem { Header = "80%" };
-                    opacity80.Click += (s, e) => SetAllWindowsOpacity(80);
-                    var opacity50 = new MenuItem { Header = "50%" };
-                    opacity50.Click += (s, e) => SetAllWindowsOpacity(50);
-                    opacityMenu.Items.Add(opacity100);
-                    opacityMenu.Items.Add(opacity80);
-                    opacityMenu.Items.Add(opacity50);
-                    _contextMenu.Items.Add(opacityMenu);
-
-                    // Presets submenu (dynamically populated)
-                    var presetsMenu = new MenuItem { Header = "Apply Preset" };
-                    presetsMenu.SubmenuOpened += (s, e) => RefreshPresetsSubmenu(presetsMenu);
-                    _contextMenu.Items.Add(presetsMenu);
-
-                    // Layouts submenu (dynamically populated)
-                    var layoutsMenu = new MenuItem { Header = "Restore Layout" };
-                    layoutsMenu.SubmenuOpened += (s, e) => RefreshLayoutsSubmenu(layoutsMenu);
-                    _contextMenu.Items.Add(layoutsMenu);
-
-                    // Display presets: switch resolution, scale and HDR without opening the window (for example, before streaming).
-                    _contextMenu.Items.Add(new Separator());
-                    var displayMenu = new MenuItem { Header = "Display presets" };
-                    displayMenu.Items.Add(new MenuItem { Header = "(No display presets)", IsEnabled = false });
-                    displayMenu.SubmenuOpened += (s, e) => RefreshDisplayPresetsSubmenu(displayMenu);
-                    _contextMenu.Items.Add(displayMenu);
-                    var restoreDisplayItem = new MenuItem { Header = "Restore previous display settings" };
-                    restoreDisplayItem.Click += (s, e) => RestoreDisplaySettings();
-                    _contextMenu.Items.Add(restoreDisplayItem);
-
-                    _contextMenu.Items.Add(new Separator());
-
-                    // Exit
-                    _exitMenuItem = new MenuItem { Header = "Exit" };
-                    _exitMenuItem.Click += ExitMenuItem_Click;
-                    _contextMenu.Items.Add(_exitMenuItem);
-
-                    MyNotifyIcon.ContextMenu = _contextMenu;
+                    MyNotifyIcon.ContextMenu = CreateTrayMenu();
                     // A resident tool: the tray icon (and its emergency items) stays available while the window is open.
                     MyNotifyIcon.Visibility = Visibility.Visible;
                     if (_settingsService.Settings.StartMinimized) { Hide(); WindowState = WindowState.Normal; }
@@ -925,6 +865,68 @@ namespace WindowSlu
         }
 
         // --- Tray Icon ---
+        private ContextMenu CreateTrayMenu()
+        {
+            var menu = new ContextMenu();
+
+            // Show
+            var showMenuItem = new MenuItem { Header = "Show WindowSlu" };
+            showMenuItem.Click += ShowMenuItem_Click;
+            menu.Items.Add(showMenuItem);
+
+            menu.Items.Add(new Separator());
+
+            // Emergency: reachable even when a click-through window covers WindowSlu.
+            var releaseItem = new MenuItem { Header = "Release all click-through" };
+            releaseItem.Click += (s, e) => ReleaseAllClickThrough();
+            menu.Items.Add(releaseItem);
+            var resetItem = new MenuItem { Header = "Reset all to 100%" };
+            resetItem.Click += (s, e) => SetAllWindowsOpacity(100);
+            menu.Items.Add(resetItem);
+
+            // Quick Opacity
+            var opacityMenu = new MenuItem { Header = "Set All Opacity" };
+            var opacity100 = new MenuItem { Header = "100% (Opaque)" };
+            opacity100.Click += (s, e) => SetAllWindowsOpacity(100);
+            var opacity80 = new MenuItem { Header = "80%" };
+            opacity80.Click += (s, e) => SetAllWindowsOpacity(80);
+            var opacity50 = new MenuItem { Header = "50%" };
+            opacity50.Click += (s, e) => SetAllWindowsOpacity(50);
+            opacityMenu.Items.Add(opacity100);
+            opacityMenu.Items.Add(opacity80);
+            opacityMenu.Items.Add(opacity50);
+            menu.Items.Add(opacityMenu);
+
+            // Presets submenu (dynamically populated)
+            var presetsMenu = new MenuItem { Header = "Apply Preset" };
+            presetsMenu.SubmenuOpened += (s, e) => RefreshPresetsSubmenu(presetsMenu);
+            menu.Items.Add(presetsMenu);
+
+            // Layouts submenu (dynamically populated)
+            var layoutsMenu = new MenuItem { Header = "Restore Layout" };
+            layoutsMenu.SubmenuOpened += (s, e) => RefreshLayoutsSubmenu(layoutsMenu);
+            menu.Items.Add(layoutsMenu);
+
+            // Display presets: switch resolution, scale and HDR without opening the window (for example, before streaming).
+            menu.Items.Add(new Separator());
+            var displayMenu = new MenuItem { Header = "Display presets" };
+            displayMenu.Items.Add(new MenuItem { Header = "(No display presets)", IsEnabled = false });
+            displayMenu.SubmenuOpened += (s, e) => RefreshDisplayPresetsSubmenu(displayMenu);
+            menu.Items.Add(displayMenu);
+            var restoreDisplayItem = new MenuItem { Header = "Restore previous display settings" };
+            restoreDisplayItem.Click += (s, e) => RestoreDisplaySettings();
+            menu.Items.Add(restoreDisplayItem);
+
+            menu.Items.Add(new Separator());
+
+            // Exit
+            var exitMenuItem = new MenuItem { Header = "Exit" };
+            exitMenuItem.Click += ExitMenuItem_Click;
+            menu.Items.Add(exitMenuItem);
+
+            return menu;
+        }
+
         private void TrayButton_Click(object sender, RoutedEventArgs e)
         {
             if (_exiting || MyNotifyIcon == null) return;
@@ -971,7 +973,8 @@ namespace WindowSlu
             foreach (var window in _viewModel.Windows.ToList())
             {
                 if (!CanOperate(window)) continue;
-                if (!_viewModel.WindowService.IsClickThrough(window.Handle)) continue;
+                window.IsClickThrough = _viewModel.WindowService.IsClickThrough(window.Handle);
+                if (!window.IsClickThrough) continue;
                 if (_viewModel.WindowService.SetClickThrough(window.Handle, false)) result.Succeeded++;
                 else { result.Failed++; result.Details.Add($"'{window.Title}' is still click-through"); }
                 window.IsClickThrough = _viewModel.WindowService.IsClickThrough(window.Handle);
